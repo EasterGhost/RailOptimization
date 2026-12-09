@@ -2,21 +2,17 @@ package RailOptimization;
 
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.BlockPos.MutableBlockPos;
-import net.minecraft.core.Direction;
 import net.minecraft.world.level.Level;
 import net.minecraft.world.level.block.PoweredRailBlock;
 import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.level.block.state.properties.RailShape;
 
 final class RailPath {
-	static final byte AXIS_NONE = 0;
 	static final byte AXIS_EAST_WEST = 1;
 	static final byte AXIS_NORTH_SOUTH = 2;
-	static final Direction[] EAST_WEST_DIRECTIONS = new Direction[] { Direction.WEST, Direction.EAST };
-	static final Direction[] NORTH_SOUTH_DIRECTIONS = new Direction[] { Direction.SOUTH, Direction.NORTH };
 	static final RailShape[] RAIL_SHAPES = RailShape.values();
-	static final byte[] RAIL_AXIS = new byte[RailShape.values().length];
-	private static final boolean[] RAIL_ASCENDING = new boolean[RailShape.values().length];
+	static final byte[] RAIL_AXIS = new byte[RAIL_SHAPES.length];
+	private static final boolean[] RAIL_ASCENDING = new boolean[RAIL_SHAPES.length];
 	static final byte[] STEP_X;
 	static final byte[] STEP_Y;
 	static final byte[] STEP_Z;
@@ -36,7 +32,7 @@ final class RailPath {
 		RAIL_ASCENDING[RailShape.ASCENDING_NORTH.ordinal()] = true;
 		RAIL_ASCENDING[RailShape.ASCENDING_SOUTH.ordinal()] = true;
 
-		int stepCount = RailShape.values().length << 1;
+		int stepCount = RAIL_SHAPES.length << 1;
 		RailShape[] flatShapes = new RailShape[stepCount];
 		byte[] stepX = new byte[stepCount];
 		byte[] stepY = new byte[stepCount];
@@ -76,19 +72,20 @@ final class RailPath {
 		stepBelow[index] = (byte) (below ? 1 : 0);
 	}
 
-	static boolean supportsFastSearch(RailShape railShape) {
-		return RAIL_AXIS[railShape.ordinal()] != AXIS_NONE;
-	}
-
 	static boolean isAscending(RailShape railShape) {
 		return RAIL_ASCENDING[railShape.ordinal()];
 	}
 
-	static boolean isMismatchedRailAxis(RailShape expected, RailShape actual) {
-		if (expected == RailShape.EAST_WEST) {
-			return actual == RailShape.NORTH_SOUTH || actual == RailShape.ASCENDING_NORTH || actual == RailShape.ASCENDING_SOUTH;
-		}
-		return actual == RailShape.EAST_WEST || actual == RailShape.ASCENDING_EAST || actual == RailShape.ASCENDING_WEST;
+	static boolean isAscending(BlockState state) {
+		return RAIL_ASCENDING[railData(state) & RailStateAccess.SHAPE_MASK];
+	}
+
+	static boolean isAscending(int shapeOrdinal) {
+		return RAIL_ASCENDING[shapeOrdinal];
+	}
+
+	static boolean isMismatchedRailAxis(RailShape expected, int actual) {
+		return RAIL_AXIS[actual] == (expected == RailShape.EAST_WEST ? AXIS_NORTH_SOUTH : AXIS_EAST_WEST);
 	}
 
 	static BlockState findNextRailState(PoweredRailBlock self, Level level, MutableBlockPos railPos, BlockState state, boolean forward,
@@ -97,12 +94,7 @@ final class RailPath {
 		int x = railPos.getX();
 		int y = railPos.getY();
 		int z = railPos.getZ();
-		RailShape railShape = railShape(state);
-		if (RAIL_AXIS[railShape.ordinal()] == AXIS_NONE) {
-			return null;
-		}
-
-		int stepIndex = (railShape.ordinal() << 1) | (forward ? 0 : 1);
+		int stepIndex = ((railData(state) & RailStateAccess.SHAPE_MASK) << 1) | (forward ? 0 : 1);
 		int nextX = x + STEP_X[stepIndex];
 		int nextY = y + STEP_Y[stepIndex];
 		int nextZ = z + STEP_Z[stepIndex];
@@ -129,44 +121,26 @@ final class RailPath {
 		return null;
 	}
 
-	static boolean connectsBackTo(PoweredRailBlock self, Level level, BlockPos railPos, BlockState state, long expectedPreviousPos, BlockState previousState,
-			RailUpdateContext context) {
-		if (directionConnectsBackTo(self, level, railPos, state, true, expectedPreviousPos, previousState, context)) {
-			return true;
-		}
-		return directionConnectsBackTo(self, level, railPos, state, false, expectedPreviousPos, previousState, context);
-	}
-
-	private static boolean directionConnectsBackTo(PoweredRailBlock self, Level level, BlockPos railPos, BlockState state, boolean forward,
-			long expectedPreviousPos, BlockState previousState, RailUpdateContext context) {
-		int x = railPos.getX();
-		int y = railPos.getY();
-		int z = railPos.getZ();
-		RailShape railShape = railShape(state);
-		if (RAIL_AXIS[railShape.ordinal()] == AXIS_NONE) {
-			return false;
-		}
-
-		int stepIndex = (railShape.ordinal() << 1) | (forward ? 0 : 1);
-		int nextX = x + STEP_X[stepIndex];
-		int nextY = y + STEP_Y[stepIndex];
-		int nextZ = z + STEP_Z[stepIndex];
+	static boolean connectsBackTo(PoweredRailBlock self, Level level, BlockPos railPos, BlockState state, boolean forward, int previousY,
+			BlockState previousState, RailUpdateContext context) {
+		int stepIndex = ((railData(state) & RailStateAccess.SHAPE_MASK) << 1) | (forward ? 1 : 0);
+		int nextY = railPos.getY() + STEP_Y[stepIndex];
 		RailShape flatShape = STEP_FLAT[stepIndex];
 
-		if (BlockPos.asLong(nextX, nextY, nextZ) == expectedPreviousPos) {
+		if (nextY == previousY) {
 			return isSameRailWithAxis(self, previousState, flatShape);
 		}
-		if (STEP_BELOW[stepIndex] == 0 || BlockPos.asLong(nextX, nextY - 1, nextZ) != expectedPreviousPos
+		if (STEP_BELOW[stepIndex] == 0 || nextY - 1 != previousY
 				|| !isSameRailWithAxis(self, previousState, flatShape)) {
 			return false;
 		}
 
-		context.scratchPos.set(nextX, nextY, nextZ);
+		context.scratchPos.set(railPos.getX() + STEP_X[stepIndex], nextY, railPos.getZ() + STEP_Z[stepIndex]);
 		return !isSameRailWithAxis(self, context.getBlockState(level, context.scratchPos), flatShape);
 	}
 
-	private static boolean isSameRailWithAxis(PoweredRailBlock self, BlockState state, RailShape expectedShape) {
-		return state.is(self) && !isMismatchedRailAxis(expectedShape, railShape(state));
+	static boolean isSameRailWithAxis(PoweredRailBlock self, BlockState state, RailShape expectedShape) {
+		return state.is(self) && !isMismatchedRailAxis(expectedShape, railData(state) & RailStateAccess.SHAPE_MASK);
 	}
 
 	static boolean isPoweredRailWithAxis(PoweredRailBlock self, BlockState state, RailShape expectedShape) {
@@ -174,7 +148,7 @@ final class RailPath {
 			return false;
 		}
 		int railData = railData(state);
-		return !isMismatchedRailAxis(expectedShape, RAIL_SHAPES[railData & RailStateAccess.SHAPE_MASK]) && (railData & RailStateAccess.POWERED_MASK) != 0;
+		return !isMismatchedRailAxis(expectedShape, railData & RailStateAccess.SHAPE_MASK) && (railData & RailStateAccess.POWERED_MASK) != 0;
 	}
 
 	static RailShape railShape(BlockState state) {

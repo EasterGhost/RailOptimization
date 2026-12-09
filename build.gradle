@@ -2,6 +2,30 @@ plugins {
     id 'base'
 }
 
+// Targeting a Minecraft version selects both loader toolchains and the production source variants.
+def dependenciesByTarget = [
+    '1.21.5' : ['0.128.2+1.21.5',  '21.5.98'],
+    '1.21.6' : ['0.128.2+1.21.6',  '21.6.20-beta'],
+    '1.21.7' : ['0.129.0+1.21.7',  '21.7.25-beta'],
+    '1.21.8' : ['0.136.1+1.21.8',  '21.8.57'],
+    '1.21.9' : ['0.134.1+1.21.9',  '21.9.16-beta'],
+    '1.21.10': ['0.138.4+1.21.10', '21.10.64'],
+    '1.21.11': ['0.141.6+1.21.11', '21.11.45']
+]
+def versions = dependenciesByTarget[minecraft_version]
+if (!versions) throw new IllegalArgumentException("Unsupported Minecraft target: ${minecraft_version}")
+ext.fabricApiVersion = findProperty('fabric_version') ?: versions[0]
+ext.neoVersion = findProperty('neo_version') ?: versions[1]
+
+def early = minecraft_version in ['1.21.5', '1.21.6', '1.21.7', '1.21.8']
+def modernPermissions = minecraft_version == '1.21.11'
+ext.railApiDir = file("common/src/${early ? 'earlyRailApi' : 'lateRailApi'}")
+ext.railPermissionDir = file("common/src/${modernPermissions ? 'modernPermission' : 'legacyPermission'}/java")
+def first = early ? '1.21.5' : '1.21.9'
+def next = early ? '1.21.9' : '1.21.11'
+ext.fabricMinecraftRange = modernPermissions ? '1.21.11' : ">=${first} <${next}"
+ext.neoMinecraftRange = modernPermissions ? '[1.21.11]' : "[${first},${next})"
+
 tasks.named('build') {
     dependsOn ':fabric:build', ':neoforge:build'
 }

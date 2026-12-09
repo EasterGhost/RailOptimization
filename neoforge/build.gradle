@@ -11,13 +11,7 @@ def archivesBaseName = project.archives_base_name.toString()
 def fabricMetadataFile = file('../fabric/src/main/resources/fabric.mod.json')
 def jsonSlurper = Class.forName('groovy.json.JsonSlurper').getDeclaredConstructor().newInstance()
 def fabricMetadata = jsonSlurper.parse(fabricMetadataFile)
-def fabricMinecraftRequirement = fabricMetadata.depends.minecraft.toString()
-
-if (!fabricMinecraftRequirement.startsWith('>=')) {
-    throw new IllegalArgumentException("Unsupported Fabric Minecraft version requirement: ${fabricMinecraftRequirement}")
-}
-
-def minecraftVersionRange = "[${fabricMinecraftRequirement.substring(2)},)"
+def minecraftVersionRange = rootProject.ext.neoMinecraftRange
 def authorNames = fabricMetadata.authors.collect { author ->
     author instanceof Map ? author.name : author.toString()
 }.join(', ')
@@ -42,11 +36,13 @@ java {
     withSourcesJar()
 }
 
+def railApiDir = rootProject.ext.railApiDir
+
 sourceSets {
     main {
         java {
-            srcDirs = [file('../common/src/main/java'), file('src/main/java'),
-                    file("../common/src/${minecraftVersion == '1.21.11' ? 'modernPermission' : 'legacyPermission'}/java")]
+            srcDirs = [new File(railApiDir, 'java'), file('../common/src/main/java'), file('src/main/java'),
+                    rootProject.ext.railPermissionDir]
         }
         resources {
             srcDirs = [file('../common/src/main/resources'), file('src/main/resources')]
@@ -70,7 +66,7 @@ dependencies {
 }
 
 neoForge {
-    version = project.neo_version
+    version = rootProject.ext.neoVersion
     addModdingDependenciesTo(sourceSets.gametest)
 
     mods {
@@ -109,7 +105,7 @@ neoForge {
 
 def metadataProperties = [
         minecraft_version_range: minecraftVersionRange,
-        neo_version            : project.neo_version,
+        neo_version            : rootProject.ext.neoVersion,
         mod_id                 : fabricMetadata.id,
         mod_name               : fabricMetadata.name,
         mod_description        : fabricMetadata.description,

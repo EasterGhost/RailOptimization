@@ -14,11 +14,14 @@ repositories {
     // for more information about repositories.
 }
 
+def railApiDir = rootProject.ext.railApiDir
+loom { accessWidenerPath = new File(railApiDir, "resources/railoptimization.accesswidener") }
+
 sourceSets {
     main {
-        java.srcDirs = [file('../common/src/main/java'), file('src/main/java'),
-                file("../common/src/${project.minecraft_version == '1.21.11' ? 'modernPermission' : 'legacyPermission'}/java")]
-        resources.srcDirs = [file('../common/src/main/resources'), file('src/main/resources')]
+        java.srcDirs = [new File(railApiDir, 'java'), file('../common/src/main/java'), file('src/main/java'),
+                rootProject.ext.railPermissionDir]
+        resources.srcDirs = [new File(railApiDir, 'resources'), file('../common/src/main/resources'), file('src/main/resources')]
     }
 }
 
@@ -30,7 +33,7 @@ dependencies {
     modImplementation "net.fabricmc:fabric-loader:${project.loader_version}"
 
     // Fabric API. This is technically optional, but you probably want it anyway.
-    modImplementation "net.fabricmc.fabric-api:fabric-api:${project.fabric_version}"
+    modImplementation "net.fabricmc.fabric-api:fabric-api:${rootProject.ext.fabricApiVersion}"
 }
 
 fabricApi {
@@ -66,7 +69,8 @@ gradle.projectsEvaluated {
 def resourceExpansionProperties = [
         "version"          : project.mod_version.toString(),
         "minecraft_version": project.minecraft_version.toString(),
-        "loader_version"   : project.loader_version.toString()
+        "loader_version"   : project.loader_version.toString(),
+        "minecraft_requirement": rootProject.ext.fabricMinecraftRange.toString()
 ]
 
 processResources {
