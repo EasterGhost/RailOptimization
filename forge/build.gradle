@@ -1,6 +1,7 @@
 plugins {
     id 'java-library'
     id 'maven-publish'
+    id 'net.minecraftforge.accesstransformers' version '5.0.3'
     id 'net.minecraftforge.gradle' version '7.0.29'
     id 'net.minecraftforge.renamer' version '1.0.14'
     id 'net.minecraftforge.jarjar' version '0.2.3'
@@ -24,6 +25,7 @@ sourceSets.main {
 }
 
 minecraft {
+    accessTransformers.from(file('../neoforge/src/main/resources/META-INF/accesstransformer.cfg'))
     mappings channel: 'official', version: minecraftVersion
     runs {
         configureEach {
@@ -115,6 +117,7 @@ sourceSets.main.resources.srcDir generateModMetadata
 
 tasks.named('processResources', ProcessResources) {
     inputs.property 'needsSrg', needsSrg
+    if (!needsSrg) filesMatching('META-INF/accesstransformer.cfg') { filter { it.replace('f_220350_', 'neighborUpdater') } }
     if (needsSrg) {
         doLast {
             def configFile = new File(destinationDir, 'railoptimization.mixins.json')

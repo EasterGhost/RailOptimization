@@ -5,6 +5,7 @@ import java.util.Set;
 import org.objectweb.asm.Opcodes;
 import org.objectweb.asm.tree.ClassNode;
 import org.objectweb.asm.tree.InsnList;
+import org.objectweb.asm.tree.InsnNode;
 import org.objectweb.asm.tree.LocalVariableNode;
 import org.objectweb.asm.tree.MethodInsnNode;
 import org.objectweb.asm.tree.MethodNode;
@@ -23,8 +24,10 @@ public final class ForgeCompatibilityMixinPlugin implements IMixinConfigPlugin {
 		switch (mixinClassName) {
 			case MIXIN_PACKAGE + "RailNeighborSignalCheckerMixin" -> replaceWeakPowerChecks(targetClass);
 			case MIXIN_PACKAGE + "RailPathMixin" -> replaceCategoryChecks(targetClass, Set.of("isSameRailWithAxis", "isPoweredRailWithAxis"));
-			case MIXIN_PACKAGE + "RailSignalSearcherMixin" -> replaceCategoryChecks(targetClass, Set.of("findPoweredRailSignalAt"));
+			case MIXIN_PACKAGE + "RailSignalSearcherMixin" -> replaceCategoryChecks(targetClass, Set.of("findPoweredRailSignalFaster"));
 			case MIXIN_PACKAGE + "RailUpdateNotifierMixin" -> replaceNotificationSources(targetClass);
+			case MIXIN_PACKAGE + "RailBatchWriterMixin", MIXIN_PACKAGE + "RailNotificationBatchMixin" -> {
+			}
 			default -> throw new IllegalStateException("Unknown Forge compatibility mixin: " + mixinClassName);
 		}
 	}
@@ -32,7 +35,7 @@ public final class ForgeCompatibilityMixinPlugin implements IMixinConfigPlugin {
 	private static void replaceWeakPowerChecks(ClassNode targetClass) {
 		int replacements = 0;
 		for (MethodNode method : targetClass.methods) {
-			if (!method.name.equals("belowStateWhenNoNeighborSignal") && !method.name.equals("belowStateWhenNoNeighborSignalInChunk")) continue;
+			if (!method.name.equals("hasNeighborSignalInChunk") && !method.name.equals("hasNeighborSignalInWindow")) continue;
 			for (var instruction : method.instructions.toArray()) {
 				if (!(instruction instanceof MethodInsnNode call) || !call.owner.equals(BLOCK_STATE)
 						|| !call.desc.equals(CONDUCTOR_DESCRIPTOR)) continue;
@@ -71,17 +74,18 @@ public final class ForgeCompatibilityMixinPlugin implements IMixinConfigPlugin {
 	private static void replaceNotificationSources(ClassNode targetClass) {
 		int replacements = 0;
 		for (MethodNode method : targetClass.methods) {
-			if (!method.name.equals("notifyMain") && !method.name.equals("notifySupport") && !method.name.equals("notifyOuter")) continue;
-			if ((method.access & Opcodes.ACC_STATIC) == 0 || !method.desc.startsWith(
-					"(Lnet/minecraft/world/level/Level;Lnet/minecraft/world/level/block/Block;LRailOptimization/RailChangeList;I")) {
+			boolean westEndpoint = method.name.equals("notifyWestEndpoint");
+			if (!westEndpoint && !method.name.equals("notifyMain") && !method.name.equals("notifySupport")) continue;
+			String descriptor = "(Lnet/minecraft/world/level/Level;Lnet/minecraft/world/level/block/Block;LRailOptimization/RailChangeList;"
+					+ (westEndpoint ? "" : "I") + "Lnet/minecraft/core/BlockPos$MutableBlockPos;)V";
+			if ((method.access & Opcodes.ACC_STATIC) == 0 || !method.desc.equals(descriptor)) {
 				throw new IllegalStateException("Unexpected notification signature: " + method.name + method.desc);
 			}
 			InsnList source = new InsnList();
 			source.add(new VarInsnNode(Opcodes.ALOAD, 2));
-			source.add(new VarInsnNode(Opcodes.ILOAD, 3));
+			source.add(westEndpoint ? new InsnNode(Opcodes.ICONST_0) : new VarInsnNode(Opcodes.ILOAD, 3));
 			source.add(new MethodInsnNode(Opcodes.INVOKEVIRTUAL, "RailOptimization/RailChangeList", "state", "(I)L" + BLOCK_STATE + ";", false));
-			source.add(new MethodInsnNode(Opcodes.INVOKESTATIC, "RailOptimization/forge/ForgeRailCompatibility", "notificationSource",
-					"(L" + BLOCK_STATE + ";)Lnet/minecraft/world/level/block/Block;", false));
+			source.add(new MethodInsnNode(Opcodes.INVOKESTATIC, "RailOptimization/forge/ForgeRailCompatibility", "notificationSource", "(L" + BLOCK_STATE + ";)Lnet/minecraft/world/level/block/Block;", false));
 			source.add(new VarInsnNode(Opcodes.ASTORE, 1));
 			method.instructions.insert(source);
 			method.maxStack = Math.max(method.maxStack, 2);

@@ -8,6 +8,7 @@ import net.minecraft.world.level.block.Block;
 import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.level.block.state.properties.RailShape;
 
+
 final class RailUpdateNotifier {
 	private static final int SHAPE_UPDATE_FLAGS = Block.UPDATE_CLIENTS;
 	private static final int SHAPE_UPDATE_LIMIT = Block.UPDATE_LIMIT - 1;
@@ -17,7 +18,10 @@ final class RailUpdateNotifier {
 
 	static void updateRails(Level world, Block sourceBlock, RailShape sourceShape, int firstDirectionCount, int secondDirectionCount,
 			RailChangeList changedRails, MutableBlockPos scratchPos) {
-		boolean flatPath = !changedRails.hasSlope() && (sourceShape == RailShape.EAST_WEST || sourceShape == RailShape.NORTH_SOUTH);
+		if (RailNotificationBatch.tryNotify(world, sourceShape, firstDirectionCount, secondDirectionCount, changedRails)) {
+			return;
+		}
+		boolean flatPath = !changedRails.hasSlope();
 		if (RailPath.RAIL_AXIS[sourceShape.ordinal()] == RailPath.AXIS_EAST_WEST) {
 			updateEastWestRails(world, sourceBlock, firstDirectionCount, secondDirectionCount, changedRails, flatPath, scratchPos);
 			return;
@@ -38,7 +42,7 @@ final class RailUpdateNotifier {
 			notifyRail(world, sourceBlock, changedRails, index, scratchPos);
 		}
 		if (earlyWestEndpoint) {
-			notifyOuter(world, sourceBlock, changedRails, 0, Direction.WEST, 0, scratchPos);
+			notifyWestEndpoint(world, sourceBlock, changedRails, scratchPos);
 		}
 		for (int index = secondEnd; index >= secondStart; --index) {
 			notifyRail(world, sourceBlock, changedRails, index, scratchPos);
@@ -115,7 +119,7 @@ final class RailUpdateNotifier {
 	private static void notifyShape(Level world, RailChangeList changedRails, int index, MutableBlockPos scratchPos) {
 		setPosition(scratchPos, changedRails.position(index), 0);
 		BlockState oldState = changedRails.state(index);
-		BlockState newState = world.getBlockState(scratchPos);
+		BlockState newState = changedRails.target(index);
 		oldState.updateIndirectNeighbourShapes(world, scratchPos, SHAPE_UPDATE_FLAGS, SHAPE_UPDATE_LIMIT);
 		newState.updateNeighbourShapes(world, scratchPos.immutable(), SHAPE_UPDATE_FLAGS, SHAPE_UPDATE_LIMIT);
 		newState.updateIndirectNeighbourShapes(world, scratchPos, SHAPE_UPDATE_FLAGS, SHAPE_UPDATE_LIMIT);
@@ -133,11 +137,10 @@ final class RailUpdateNotifier {
 	}
 
 	@SuppressWarnings("null")
-	private static void notifyOuter(Level world, Block sourceBlock, RailChangeList changedRails, int index, Direction direction, int yOffset,
-			MutableBlockPos scratchPos) {
-		long position = changedRails.position(index);
-		scratchPos.set(BlockPos.getX(position) + direction.getStepX(), BlockPos.getY(position) + yOffset, BlockPos.getZ(position) + direction.getStepZ());
-		world.neighborChanged(scratchPos.immutable(), sourceBlock, BlockPos.of(position).offset(0, yOffset, 0));
+	private static void notifyWestEndpoint(Level world, Block sourceBlock, RailChangeList changedRails, MutableBlockPos scratchPos) {
+		long position = changedRails.position(0);
+		scratchPos.set(BlockPos.getX(position) - 1, BlockPos.getY(position), BlockPos.getZ(position));
+		world.neighborChanged(scratchPos.immutable(), sourceBlock, BlockPos.of(position));
 	}
 
 	private static void setPosition(MutableBlockPos pos, long position, int yOffset) {

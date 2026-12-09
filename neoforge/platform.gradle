@@ -81,6 +81,7 @@ dependencies {
 }
 
 if (legacyGradle) {
+    accessTransformers.file(file('src/main/resources/META-INF/accesstransformer.cfg'))
     jarJar.enable()
     sourceSets.main.runs.modIdentifier = 'railoptimization'
     sourceSets.gametest.runs.modIdentifier = 'railoptimization_gametest'

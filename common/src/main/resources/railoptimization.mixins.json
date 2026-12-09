@@ -8,7 +8,9 @@
     "LevelMixin",
     "PoweredRailBlockMixin",
     "LevelChunkMixin",
-    "BaseRailBlockMixin"
+    "BaseRailBlockMixin",
+    "PalettedContainerMixin",
+    "RailCollectingNeighborUpdaterMixin"
   ],
   "client": [
   ],
