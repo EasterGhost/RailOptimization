@@ -8,7 +8,9 @@
     "RailNeighborSignalCheckerMixin",
     "RailPathMixin",
     "RailSignalSearcherMixin",
-    "RailUpdateNotifierMixin"
+    "RailUpdateNotifierMixin",
+    "RailBatchWriterMixin",
+    "RailNotificationBatchMixin"
   ],
   "injectors": {
     "defaultRequire": 1

@@ -29,7 +29,6 @@ public final class RailUpdateMemo {
 	private final long[] meta = new long[CAPACITY];
 	private Level ownerLevel;
 	private AtomicLong ownerEpoch;
-	private int size;
 	private long writeEpoch;
 
 	RailUpdateMemo() {
@@ -90,7 +89,6 @@ public final class RailUpdateMemo {
 		ownerLevel = level;
 		ownerEpoch = levelEpoch(level);
 		Arrays.fill(meta, 0L);
-		size = 0;
 	}
 
 	void bindLevel(Level level) {
@@ -100,7 +98,10 @@ public final class RailUpdateMemo {
 	}
 
 	void confirm(BlockPos pos, boolean powered, int powerLimit) {
-		long position = pos.asLong();
+		confirm(pos.asLong(), powered, powerLimit);
+	}
+
+	void confirm(long position, boolean powered, int powerLimit) {
 		long currentEpoch = ownerEpoch.get();
 		long entryMeta = (currentEpoch & EPOCH_MASK)
 				| ((long) (powerLimit - 1) << POWER_LIMIT_SHIFT)
@@ -109,12 +110,9 @@ public final class RailUpdateMemo {
 		int index = hashIndex(position);
 		for (int probes = CAPACITY; probes > 0; --probes) {
 			if (meta[index] == 0) {
-				if (size < CAPACITY) {
-					keys[index] = position;
-					meta[index] = entryMeta;
-					writeEpoch = currentEpoch;
-					++size;
-				}
+				keys[index] = position;
+				meta[index] = entryMeta;
+				writeEpoch = currentEpoch;
 				return;
 			}
 			if (keys[index] == position) {
@@ -130,7 +128,6 @@ public final class RailUpdateMemo {
 		keys[index] = position;
 		meta[index] = entryMeta;
 		writeEpoch = currentEpoch;
-		size = 1;
 	}
 
 	private int checkEntry(long position, int powerLimit, boolean currentPowered) {
