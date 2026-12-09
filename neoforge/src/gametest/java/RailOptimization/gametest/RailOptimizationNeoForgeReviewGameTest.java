@@ -199,7 +199,7 @@ final class RailOptimizationNeoForgeReviewGameTest {
 	}
 
 	private static void placeRail(GameTestHelper helper, BlockPos pos, Block block, RailShape shape) {
-		helper.assertTrue(helper.getBounds().contains(helper.absolutePos(pos).getCenter()), Component.literal("rail outside comparison structure"));
+		helper.assertTrue(helper.getBounds().contains(net.minecraft.world.phys.Vec3.atCenterOf(helper.absolutePos(pos))), Component.literal("rail outside comparison structure"));
 		helper.getLevel().setBlock(helper.absolutePos(pos), block.defaultBlockState()
 				.setValue(PoweredRailBlock.SHAPE, shape).setValue(PoweredRailBlock.POWERED, false), FIXTURE_FLAGS);
 		helper.assertBlockProperty(pos, PoweredRailBlock.SHAPE, shape);

@@ -126,7 +126,7 @@ final class RailOptimizationNeoForgePerformanceGameTest {
 		RailShape shape = axis.getAxis() == Direction.Axis.X ? RailShape.EAST_WEST : RailShape.NORTH_SOUTH;
 		for (int index = 0; index < rails.length; index++) {
 			BlockPos rail = center.relative(axis, index - limit);
-			helper.assertTrue(helper.getBounds().contains(helper.absolutePos(rail).getCenter()), Component.literal("benchmark rail outside structure"));
+			helper.assertTrue(helper.getBounds().contains(net.minecraft.world.phys.Vec3.atCenterOf(helper.absolutePos(rail))), Component.literal("benchmark rail outside structure"));
 			rails[index] = rail;
 			helper.setBlock(rail.below(), Blocks.GLASS);
 			helper.setBlock(rail, railBlock.defaultBlockState().setValue(PoweredRailBlock.SHAPE, shape));

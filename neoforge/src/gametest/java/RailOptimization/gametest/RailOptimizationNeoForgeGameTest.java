@@ -88,7 +88,7 @@ public final class RailOptimizationNeoForgeGameTest {
 
 	static void registerTest(RegisterGameTestsEvent event, Holder<TestEnvironmentDefinition<?>> environment, String name,
 			Identifier structure, int maxTicks, Consumer<GameTestHelper> body) {
-		TestData<Holder<TestEnvironmentDefinition<?>>> data = new TestData<>(environment, structure, maxTicks, 0, true, Rotation.NONE, false, 1, 1, false, 16);
+		TestData<Holder<TestEnvironmentDefinition<?>>> data = new TestData<>(environment, net.minecraft.world.level.Level.OVERWORLD, structure, maxTicks, 0, true, Rotation.NONE, false, 1, 1, false, 16);
 		event.registerTest(id(name), testData -> createTest(testData, body), data);
 	}
 

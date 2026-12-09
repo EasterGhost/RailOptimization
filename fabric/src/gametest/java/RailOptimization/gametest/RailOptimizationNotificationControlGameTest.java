@@ -196,7 +196,7 @@ public class RailOptimizationNotificationControlGameTest extends RailOptimizatio
 			BlockPos[] sameLevel = {probes[0], probes[1], probes[2], rails[1].relative(axis)};
 			probes = Stream.concat(Arrays.stream(sameLevel), Arrays.stream(sameLevel).map(BlockPos::below)).toArray(BlockPos[]::new);
 			for (BlockPos probe : probes) {
-				helper.assertTrue(helper.getBounds().contains(helper.absolutePos(probe).getCenter()), Component.literal("endpoint probe outside test structure"));
+				helper.assertTrue(helper.getBounds().contains(net.minecraft.world.phys.Vec3.atCenterOf(helper.absolutePos(probe))), Component.literal("endpoint probe outside test structure"));
 			}
 		}
 		BlockPos lever = start.relative(side.getOpposite());

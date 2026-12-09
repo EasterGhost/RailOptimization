@@ -22,7 +22,7 @@ import net.minecraft.world.level.block.FaceAttachedHorizontalDirectionalBlock;
 import net.minecraft.world.level.block.LeverBlock;
 import net.minecraft.world.level.block.piston.PistonBaseBlock;
 import net.minecraft.world.level.block.PoweredRailBlock;
-import net.minecraft.world.level.block.RedStoneWireBlock;
+import net.minecraft.world.level.block.RedstoneWireBlock;
 import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.level.block.state.properties.AttachFace;
 import net.minecraft.world.level.block.state.properties.RailShape;
@@ -202,7 +202,7 @@ public class RailOptimizationNcEndGameTest extends RailOptimizationGameTestSuppo
 		helper.assertTrue(helper.absolutePos(origin.east()).equals(helper.absolutePos(origin).east()),
 				Component.literal("test structure rotates the east-west axis"));
 		for (BlockPos pos : BlockPos.betweenClosed(origin.offset(-1, 0, -1), origin.offset(3, 5, 4))) {
-			helper.assertTrue(helper.getBounds().contains(helper.absolutePos(pos).getCenter()), Component.literal("output cell outside structure"));
+			helper.assertTrue(helper.getBounds().contains(net.minecraft.world.phys.Vec3.atCenterOf(helper.absolutePos(pos))), Component.literal("output cell outside structure"));
 			helper.getLevel().setBlock(helper.absolutePos(pos), Blocks.AIR.defaultBlockState(), FIXTURE_FLAGS);
 		}
 		buildCircuit(helper, origin);
@@ -224,16 +224,16 @@ public class RailOptimizationNcEndGameTest extends RailOptimizationGameTestSuppo
 				.setValue(PoweredRailBlock.POWERED, false)
 				.setValue(PoweredRailBlock.WATERLOGGED, false);
 		BlockState northSouthWire = Blocks.REDSTONE_WIRE.defaultBlockState()
-				.setValue(RedStoneWireBlock.POWER, 0)
-				.setValue(RedStoneWireBlock.NORTH, RedstoneSide.SIDE)
-				.setValue(RedStoneWireBlock.SOUTH, RedstoneSide.SIDE)
-				.setValue(RedStoneWireBlock.EAST, RedstoneSide.NONE)
-				.setValue(RedStoneWireBlock.WEST, RedstoneSide.NONE);
+				.setValue(RedstoneWireBlock.POWER, 0)
+				.setValue(RedstoneWireBlock.NORTH, RedstoneSide.SIDE)
+				.setValue(RedstoneWireBlock.SOUTH, RedstoneSide.SIDE)
+				.setValue(RedstoneWireBlock.EAST, RedstoneSide.NONE)
+				.setValue(RedstoneWireBlock.WEST, RedstoneSide.NONE);
 		BlockState eastWestWire = northSouthWire
-				.setValue(RedStoneWireBlock.NORTH, RedstoneSide.NONE)
-				.setValue(RedStoneWireBlock.SOUTH, RedstoneSide.NONE)
-				.setValue(RedStoneWireBlock.EAST, RedstoneSide.SIDE)
-				.setValue(RedStoneWireBlock.WEST, RedstoneSide.SIDE);
+				.setValue(RedstoneWireBlock.NORTH, RedstoneSide.NONE)
+				.setValue(RedstoneWireBlock.SOUTH, RedstoneSide.NONE)
+				.setValue(RedstoneWireBlock.EAST, RedstoneSide.SIDE)
+				.setValue(RedstoneWireBlock.WEST, RedstoneSide.SIDE);
 
 		setFixtureBlock(helper, origin, 1, 0, 0, glass);
 		setFixtureBlock(helper, origin, 1, 0, 1, glass);
@@ -261,7 +261,7 @@ public class RailOptimizationNcEndGameTest extends RailOptimizationGameTestSuppo
 	@SuppressWarnings("null")
 	private static void setFixtureBlock(GameTestHelper helper, BlockPos origin, int x, int y, int z, BlockState state) {
 		BlockPos pos = origin.offset(x, y, z);
-		helper.assertTrue(helper.getBounds().contains(helper.absolutePos(pos).getCenter()), Component.literal("fixture cell outside structure"));
+		helper.assertTrue(helper.getBounds().contains(net.minecraft.world.phys.Vec3.atCenterOf(helper.absolutePos(pos))), Component.literal("fixture cell outside structure"));
 		helper.getLevel().setBlock(helper.absolutePos(pos), state, FIXTURE_FLAGS);
 		helper.assertTrue(helper.getBlockState(pos).equals(state), Component.literal("fixture cell did not place exactly: " + pos));
 	}
@@ -282,7 +282,7 @@ public class RailOptimizationNcEndGameTest extends RailOptimizationGameTestSuppo
 		}
 		for (var entry : moving.entrySet()) {
 			BlockPos destination = origin.offset(entry.getKey()).offset(0, offsetY, 0);
-			helper.assertTrue(helper.getBounds().contains(helper.absolutePos(destination).getCenter()), Component.literal("moved fixture cell outside structure"));
+			helper.assertTrue(helper.getBounds().contains(net.minecraft.world.phys.Vec3.atCenterOf(helper.absolutePos(destination))), Component.literal("moved fixture cell outside structure"));
 			helper.assertBlockPresent(Blocks.AIR, destination);
 			helper.getLevel().setBlock(helper.absolutePos(destination), entry.getValue(), FIXTURE_FLAGS);
 			helper.assertTrue(helper.getBlockState(destination).equals(entry.getValue()), Component.literal("moved fixture cell did not place exactly"));

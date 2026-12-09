@@ -155,8 +155,8 @@ public class RailOptimizationMicroTimingGameTest extends RailOptimizationGameTes
 		}
 
 		BlockPos lastRail = firstRail.south(2);
-		placeFloorLever(helper, firstRail.west(), Direction.EAST, Blocks.WHITE_STAINED_GLASS);
-		placeFloorLever(helper, lastRail.west(), Direction.EAST, Blocks.WHITE_STAINED_GLASS);
+		placeFloorLever(helper, firstRail.west(), Direction.EAST, Blocks.STAINED_GLASS.white());
+		placeFloorLever(helper, lastRail.west(), Direction.EAST, Blocks.STAINED_GLASS.white());
 		helper.setBlock(firstRail.east(), Blocks.OBSERVER.defaultBlockState()
 				.setValue(ObserverBlock.FACING, Direction.WEST));
 		helper.setBlock(lastRail.east(), Blocks.OBSERVER.defaultBlockState()
@@ -179,8 +179,8 @@ public class RailOptimizationMicroTimingGameTest extends RailOptimizationGameTes
 		}
 
 		BlockPos lastRail = firstRail.east(2);
-		placeFloorLever(helper, firstRail.north(), Direction.NORTH, Blocks.WHITE_STAINED_GLASS);
-		placeFloorLever(helper, lastRail.north(), Direction.NORTH, Blocks.WHITE_STAINED_GLASS);
+		placeFloorLever(helper, firstRail.north(), Direction.NORTH, Blocks.STAINED_GLASS.white());
+		placeFloorLever(helper, lastRail.north(), Direction.NORTH, Blocks.STAINED_GLASS.white());
 		helper.setBlock(firstRail.south(), Blocks.PISTON.defaultBlockState()
 				.setValue(PistonBaseBlock.FACING, Direction.EAST));
 		helper.setBlock(lastRail.south(), Blocks.PISTON.defaultBlockState()
@@ -199,7 +199,7 @@ public class RailOptimizationMicroTimingGameTest extends RailOptimizationGameTes
 	private static void placeActivatorRailOnGlass(
 			GameTestHelper helper, BlockPos railPos, RailShape shape) {
 		markVanillaForMirrorRail(helper, railPos);
-		helper.setBlock(railPos.below(), Blocks.WHITE_STAINED_GLASS);
+		helper.setBlock(railPos.below(), Blocks.STAINED_GLASS.white());
 		helper.setBlock(railPos, Blocks.ACTIVATOR_RAIL.defaultBlockState()
 				.setValue(PoweredRailBlock.SHAPE, shape));
 	}

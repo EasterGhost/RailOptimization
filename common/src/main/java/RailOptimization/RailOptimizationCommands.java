@@ -1,10 +1,11 @@
 package RailOptimization;
 
 import com.mojang.brigadier.CommandDispatcher;
-import com.mojang.brigadier.arguments.IntegerArgumentType;
+import net.minecraft.commands.arguments.IntegerArgument;
 import net.minecraft.commands.CommandSourceStack;
 import net.minecraft.commands.Commands;
 import net.minecraft.network.chat.Component;
+import net.minecraft.server.permissions.PermissionCheck;
 import net.minecraft.server.permissions.Permissions;
 
 import RailOptimization.config.RailOptimizationConfigManager;
@@ -15,20 +16,21 @@ public final class RailOptimizationCommands {
 
 	@SuppressWarnings("null")
 	public static void register(CommandDispatcher<CommandSourceStack> dispatcher) {
+		var admin = Commands.<CommandSourceStack>hasPermission(new PermissionCheck.Require(Permissions.COMMANDS_ADMIN));
 		dispatcher.register(Commands.literal("railoptimization")
 				.executes(context -> sendStatus(context.getSource()))
 				.then(Commands.literal("on")
-						.requires(source -> source.permissions().hasPermission(Permissions.COMMANDS_ADMIN))
+						.requires(admin)
 						.executes(context -> setEnabled(context.getSource(), true)))
 				.then(Commands.literal("off")
-						.requires(source -> source.permissions().hasPermission(Permissions.COMMANDS_ADMIN))
+						.requires(admin)
 						.executes(context -> setEnabled(context.getSource(), false)))
 				.then(Commands.literal("powerLimit")
-						.requires(source -> source.permissions().hasPermission(Permissions.COMMANDS_ADMIN))
-						.then(Commands.argument("value", IntegerArgumentType.integer())
-								.executes(context -> setPowerLimit(context.getSource(), IntegerArgumentType.getInteger(context, "value")))))
+						.requires(admin)
+						.then(Commands.argument("value", IntegerArgument.integer())
+								.executes(context -> setPowerLimit(context.getSource(), IntegerArgument.getInteger(context, "value")))))
 				.then(Commands.literal("reload")
-						.requires(source -> source.permissions().hasPermission(Permissions.COMMANDS_ADMIN))
+						.requires(admin)
 						.executes(context -> reloadConfig(context.getSource()))));
 	}
 

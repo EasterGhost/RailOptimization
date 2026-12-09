@@ -61,7 +61,7 @@ public class RailOptimizationEndpointPerformanceGameTest extends RailOptimizatio
 		for (int index = 0; index < rails.length; index++) {
 			BlockPos rail = source.relative(direction, index);
 			rails[index] = rail;
-			helper.assertTrue(helper.getBounds().contains(helper.absolutePos(rail).getCenter()), Component.literal("benchmark rail outside structure"));
+			helper.assertTrue(helper.getBounds().contains(net.minecraft.world.phys.Vec3.atCenterOf(helper.absolutePos(rail))), Component.literal("benchmark rail outside structure"));
 			if (vanilla) {
 				RailLogicTestAccess.forceVanillaAt(helper.absolutePos(rail));
 			} else {

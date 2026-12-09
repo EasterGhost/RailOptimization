@@ -48,7 +48,7 @@ public final class RailBatchWriteTestCases {
 		BlockPos[] rails = new BlockPos[limit * 2 + 3];
 		for (int i = 0; i < rails.length; i++) {
 			rails[i] = new BlockPos(2 + i, 3, 4);
-			helper.assertTrue(helper.getBounds().contains(helper.absolutePos(rails[i]).getCenter()), Component.literal("Batch rail outside structure"));
+			helper.assertTrue(helper.getBounds().contains(net.minecraft.world.phys.Vec3.atCenterOf(helper.absolutePos(rails[i]))), Component.literal("Batch rail outside structure"));
 			helper.setBlock(rails[i].below(), Blocks.SMOOTH_STONE);
 			helper.setBlock(rails[i], Blocks.POWERED_RAIL.defaultBlockState().setValue(PoweredRailBlock.SHAPE, RailShape.EAST_WEST));
 		}

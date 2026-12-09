@@ -20,8 +20,8 @@ public class RailDirectionalPathGameTest {
 		Level level = helper.getLevel();
 		BlockPos origin = helper.absolutePos(new BlockPos(10, 12, 10));
 		// Include the two-block redstone query halo around the snapshot grid.
-		helper.assertValueEqual(true, helper.getBounds().contains(origin.offset(-10, -11, -10).getCenter()), "snapshot query lower bound");
-		helper.assertValueEqual(true, helper.getBounds().contains(origin.offset(10, 11, 10).getCenter()), "snapshot query upper bound");
+		helper.assertValueEqual(true, helper.getBounds().contains(net.minecraft.world.phys.Vec3.atCenterOf(origin.offset(-10, -11, -10))), "snapshot query lower bound");
+		helper.assertValueEqual(true, helper.getBounds().contains(net.minecraft.world.phys.Vec3.atCenterOf(origin.offset(10, 11, 10))), "snapshot query upper bound");
 		int originalLimit = RailLogicTestAccess.currentPowerLimit();
 		int queries = 0;
 		try {

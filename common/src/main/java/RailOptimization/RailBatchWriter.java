@@ -92,7 +92,7 @@ final class RailBatchWriter {
 	@SuppressWarnings("null")
 	void write(Level level, RailUpdateContext context) {
 		planning = false;
-		if (level.isDebug() || !RailLithiumCompatibility.supportsBatchWrites()) {
+		if (!RailLithiumCompatibility.supportsBatchWrites()) {
 			writeFallback(level, context);
 			return;
 		}

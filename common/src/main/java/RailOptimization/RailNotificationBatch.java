@@ -220,9 +220,6 @@ public final class RailNotificationBatch implements CollectingNeighborUpdater.Ne
 			readChunkZ = chunkZ;
 			readSection = null;
 		}
-		if (level.isDebug()) {
-			return chunk.getBlockState(pos);
-		}
 		int sectionY = y >> 4;
 		LevelChunkSection section = readSection;
 		if (section == null || sectionY != readSectionY) {

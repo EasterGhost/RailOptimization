@@ -13,7 +13,7 @@ import net.minecraft.core.SectionPos;
 import net.minecraft.gametest.framework.GameTestHelper;
 import net.minecraft.network.chat.Component;
 import net.minecraft.world.entity.Entity;
-import net.minecraft.world.entity.EntityType;
+import net.minecraft.world.entity.EntityTypes;
 import net.minecraft.world.level.Level;
 import net.minecraft.world.level.block.Block;
 import net.minecraft.world.level.block.Blocks;
@@ -143,7 +143,7 @@ public final class RailLithiumBatchTestCases {
 		BlockPos rail = new BlockPos(8, 4, 8).offset(Math.floorMod(8 - initialRail.getX(), 16), 0, Math.floorMod(8 - initialRail.getZ(), 16));
 		helper.setBlock(rail.below(), Blocks.SMOOTH_STONE);
 		helper.setBlock(rail, Blocks.POWERED_RAIL);
-		Entity entity = helper.spawn(EntityType.ARMOR_STAND, rail.above());
+		Entity entity = helper.spawn(EntityTypes.ARMOR_STAND, rail.above());
 		entity.setNoGravity(true);
 		try {
 			Object cache = provider.getMethod("lithium$getVicinityCache").invoke(entity);
@@ -215,7 +215,7 @@ public final class RailLithiumBatchTestCases {
 				BlockPos rail = origin.offset(offset[0], 0, offset[1]);
 				BlockState previous = Blocks.POWERED_RAIL.defaultBlockState();
 				for (Direction direction : Direction.values()) {
-					helper.assertTrue(helper.getBounds().contains(rail.relative(direction).getCenter()),
+					helper.assertTrue(helper.getBounds().contains(net.minecraft.world.phys.Vec3.atCenterOf(rail.relative(direction))),
 							Component.literal("Hopper cache fixture outside structure"));
 					BlockState hopper = Blocks.HOPPER.defaultBlockState().setValue(HopperBlock.FACING,
 							direction == Direction.DOWN ? Direction.DOWN : direction.getOpposite());

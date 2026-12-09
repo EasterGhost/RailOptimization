@@ -242,7 +242,7 @@ final class RailOptimizationNeoForgeFollowupGameTest {
 	}
 
 	private static void put(GameTestHelper helper, BlockPos pos, BlockState state) {
-		helper.assertTrue(helper.getBounds().contains(helper.absolutePos(pos).getCenter()), Component.literal("fixture outside structure: " + pos));
+		helper.assertTrue(helper.getBounds().contains(net.minecraft.world.phys.Vec3.atCenterOf(helper.absolutePos(pos))), Component.literal("fixture outside structure: " + pos));
 		helper.getLevel().setBlock(helper.absolutePos(pos), state, SETUP_FLAGS);
 	}
 
