@@ -28,12 +28,18 @@ public final class RailNotificationBatch implements CollectingNeighborUpdater.Ne
 	private static final byte SINGLE_NC = 2;
 	private static final Direction[] SHAPE_ORDER = { Direction.WEST, Direction.EAST, Direction.NORTH, Direction.SOUTH, Direction.DOWN, Direction.UP };
 	private static final ThreadLocal<ArrayDeque<RailNotificationBatch>> POOL = ThreadLocal.withInitial(ArrayDeque::new);
+	private static final int WEST = directionBit(Direction.WEST);
+	private static final int EAST = directionBit(Direction.EAST);
+	private static final int NORTH = directionBit(Direction.NORTH);
+	private static final int SOUTH = directionBit(Direction.SOUTH);
+	private static final int DOWN = directionBit(Direction.DOWN);
+	private static final int UP = directionBit(Direction.UP);
 	private final long[] positions;
 	private final BlockState[] shapes;
 	private final byte[] kinds;
 	private final byte[] directionMasks;
-	private final int[] neighborOffsets = new int[NeighborUpdater.UPDATE_ORDER.length];
-	private long[] seenBits;
+	private final byte[] seen;
+	private final int columnMask;
 	private final BlockPos.MutableBlockPos probe = new BlockPos.MutableBlockPos();
 	private Block source;
 	private int size;
@@ -47,10 +53,6 @@ public final class RailNotificationBatch implements CollectingNeighborUpdater.Ne
 	private @Nullable LevelChunkSection readSection;
 	private int readSectionY;
 	private boolean eastWest;
-	private int minColumn;
-	private int columnStride;
-	private int minY;
-	private int perpendicular;
 
 	private RailNotificationBatch(int railCount) {
 		int capacity = railCount * 4 + 2;
@@ -58,7 +60,9 @@ public final class RailNotificationBatch implements CollectingNeighborUpdater.Ne
 		shapes = new BlockState[capacity];
 		kinds = new byte[capacity];
 		directionMasks = new byte[capacity];
-		seenBits = new long[((railCount + 2) * 15 + 63) >>> 6];
+		// Cover the contiguous rail columns plus one target beyond each end.
+		seen = new byte[Integer.highestOneBit(railCount + 1) << 1];
+		columnMask = seen.length - 1;
 	}
 
 	static boolean tryNotify(Level level, RailShape shape, int firstCount, int secondCount, RailChangeList changes) {
@@ -76,7 +80,7 @@ public final class RailNotificationBatch implements CollectingNeighborUpdater.Ne
 		if (batch == null || batch.positions.length < count * 4 + 2)
 			batch = new RailNotificationBatch(count);
 		batch.size = batch.cost = batch.current = batch.directionIndex = 0;
-		batch.prepareColumns(shape, changes);
+		batch.prepareColumns(shape);
 		batch.plan(level, firstCount, secondCount, changes);
 		updater.railoptimization$enqueueBatch(batch);
 		return true;
@@ -132,17 +136,21 @@ public final class RailNotificationBatch implements CollectingNeighborUpdater.Ne
 
 	private void appendNeighbors(Level level, long position, @Nullable Direction skipped) {
 		++cost;
-		int mask = 0;
-		int originIndex = bitIndex(position);
-		for (int index = 0; index < NeighborUpdater.UPDATE_ORDER.length; ++index) {
-			Direction direction = NeighborUpdater.UPDATE_ORDER[index];
-			if (direction == skipped)
-				continue;
-			if (!duplicate(originIndex + neighborOffsets[index]))
-				mask |= 1 << index;
-		}
-		if (mask == 0)
-			return;
+		int column = column(position);
+		int y = BlockPos.getY(position);
+		// Out-of-plane neighbors have a unique source. In-plane targets span at most Y +/- 2 per column.
+		int mask = eastWest ? NORTH | SOUTH : WEST | EAST;
+		int negative = eastWest ? WEST : NORTH;
+		int positive = eastWest ? EAST : SOUTH;
+		int skip = skipped == null ? 0 : directionBit(skipped);
+		if (negative != skip && mark((column - 1) & columnMask, y)) mask |= negative;
+		if (positive != skip && mark((column + 1) & columnMask, y)) mask |= positive;
+		int below = 1 << ((y - 1) & 7);
+		int above = 1 << ((y + 1) & 7);
+		int previous = seen[column];
+		seen[column] = (byte) (previous | below | above);
+		if ((previous & below) == 0) mask |= DOWN;
+		if ((previous & above) == 0) mask |= UP;
 		positions[size] = position;
 		kinds[size] = NC;
 		directionMasks[size++] = (byte) mask;
@@ -158,7 +166,7 @@ public final class RailNotificationBatch implements CollectingNeighborUpdater.Ne
 	private void single(long position, Direction direction) {
 		++cost;
 		long target = BlockPos.asLong(BlockPos.getX(position) + direction.getStepX(), BlockPos.getY(position), BlockPos.getZ(position) + direction.getStepZ());
-		if (duplicate(bitIndex(target)))
+		if (!mark(column(target), BlockPos.getY(target)))
 			return;
 		positions[size] = target;
 		kinds[size++] = SINGLE_NC;
@@ -254,51 +262,26 @@ public final class RailNotificationBatch implements CollectingNeighborUpdater.Ne
 		}
 	}
 
-	private int bitIndex(long position) {
-		int column = (eastWest ? BlockPos.getX(position) : BlockPos.getZ(position)) - minColumn;
-		int lateral = (eastWest ? BlockPos.getZ(position) : BlockPos.getX(position)) - perpendicular + 1;
-		return column * columnStride + (BlockPos.getY(position) - minY) * 3 + lateral;
+	private static int directionBit(Direction direction) {
+		for (int i = 0; i < NeighborUpdater.UPDATE_ORDER.length; ++i)
+			if (NeighborUpdater.UPDATE_ORDER[i] == direction) return 1 << i;
+		throw new IllegalArgumentException();
 	}
 
-	private boolean duplicate(int bitIndex) {
-		int word = bitIndex >>> 6;
-		long bit = 1L << bitIndex;
-		long previous = seenBits[word];
-		seenBits[word] = previous | bit;
-		return (previous & bit) != 0;
+	private int column(long position) {
+		return (eastWest ? BlockPos.getX(position) : BlockPos.getZ(position)) & columnMask;
 	}
 
-	private void prepareColumns(RailShape shape, RailChangeList changes) {
+	private boolean mark(int column, int y) {
+		int bit = 1 << (y & 7);
+		int previous = seen[column];
+		seen[column] = (byte) (previous | bit);
+		return (previous & bit) == 0;
+	}
+
+	private void prepareColumns(RailShape shape) {
 		eastWest = RailPath.RAIL_AXIS[shape.ordinal()] == RailPath.AXIS_EAST_WEST;
-		long origin = changes.position(0);
-		perpendicular = eastWest ? BlockPos.getZ(origin) : BlockPos.getX(origin);
-		int minimum = eastWest ? BlockPos.getX(origin) : BlockPos.getZ(origin);
-		int maximum = minimum;
-		minY = BlockPos.getY(origin);
-		int maxY = minY;
-		for (int index = 1; index < changes.size(); ++index) {
-			long position = changes.position(index);
-			int coordinate = eastWest ? BlockPos.getX(position) : BlockPos.getZ(position);
-			minimum = Math.min(minimum, coordinate);
-			maximum = Math.max(maximum, coordinate);
-			minY = Math.min(minY, BlockPos.getY(position));
-			maxY = Math.max(maxY, BlockPos.getY(position));
-		}
-		int columns = maximum - minimum + 3;
-		minColumn = minimum - 1;
-		columnStride = (maxY - minY + 5) * 3;
-		minY -= 2;
-		int xStride = eastWest ? columnStride : 1;
-		int zStride = eastWest ? 1 : columnStride;
-		for (int index = 0; index < neighborOffsets.length; ++index) {
-			Direction direction = NeighborUpdater.UPDATE_ORDER[index];
-			neighborOffsets[index] = direction.getStepX() * xStride + direction.getStepY() * 3 + direction.getStepZ() * zStride;
-		}
-		int words = (columns * columnStride + 63) >>> 6;
-		if (seenBits.length < words)
-			seenBits = new long[words];
-		else
-			Arrays.fill(seenBits, 0, words, 0L);
+		Arrays.fill(seen, (byte) 0);
 	}
 
 	private void release() {

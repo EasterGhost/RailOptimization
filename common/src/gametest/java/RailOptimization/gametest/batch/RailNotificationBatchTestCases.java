@@ -34,7 +34,7 @@ public final class RailNotificationBatchTestCases {
 			constructor.setAccessible(true);
 			Method add = method(changesType, "add", BlockPos.class, BlockState.class, BlockState.class);
 			Method plan = method(type, "plan", Level.class, int.class, int.class, changesType);
-			Method prepare = method(type, "prepareColumns", RailShape.class, changesType);
+			Method prepare = method(type, "prepareColumns", RailShape.class);
 			Object indexed = constructor.newInstance(129);
 			int cases = 0;
 			for (boolean eastWest : new boolean[] { true, false }) {
@@ -62,7 +62,7 @@ public final class RailNotificationBatchTestCases {
 								ReferencePlan reference = new ReferencePlan(eastWest, first, limit, positions, states, targets);
 								field(type, "size").setInt(indexed, 0);
 								field(type, "cost").setInt(indexed, 0);
-								prepare.invoke(indexed, shape, changes);
+								prepare.invoke(indexed, shape);
 								plan.invoke(indexed, helper.getLevel(), first, limit, changes);
 								int size = reference.notifications.size();
 								helper.assertTrue(size == field(type, "size").getInt(indexed) && reference.cost == field(type, "cost").getInt(indexed),
@@ -192,7 +192,7 @@ public final class RailNotificationBatchTestCases {
 			Constructor<RailNotificationBatch> constructor = RailNotificationBatch.class.getDeclaredConstructor(int.class);
 			constructor.setAccessible(true);
 			RailNotificationBatch batch = constructor.newInstance(1);
-			method(RailNotificationBatch.class, "prepareColumns", RailShape.class, changesType).invoke(batch, RailShape.NORTH_SOUTH, changes);
+			method(RailNotificationBatch.class, "prepareColumns", RailShape.class).invoke(batch, RailShape.NORTH_SOUTH);
 			method(RailNotificationBatch.class, "plan", Level.class, int.class, int.class, changesType)
 					.invoke(batch, level, 0, 0, changes);
 			return batch;
