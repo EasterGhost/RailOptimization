@@ -3,6 +3,9 @@ package RailOptimization;
 import java.util.ArrayDeque;
 import java.util.Arrays;
 import java.util.function.Consumer;
+import net.minecraft.CrashReport;
+import net.minecraft.CrashReportUtil;
+import net.minecraft.ReportedException;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
 import net.minecraft.world.flag.FeatureFlags;
@@ -31,6 +34,7 @@ public final class RailNotificationBatch implements CollectingNeighborUpdater.Ne
 	private final byte[] directionMasks;
 	private final int[] neighborOffsets = new int[NeighborUpdater.UPDATE_ORDER.length];
 	private long[] seenBits;
+	private final BlockPos.MutableBlockPos probe = new BlockPos.MutableBlockPos();
 	private Block source;
 	private int size;
 	private int cost;
@@ -171,62 +175,83 @@ public final class RailNotificationBatch implements CollectingNeighborUpdater.Ne
 	@SuppressWarnings("null")
 	@Override
 	public boolean runNext(@NonNull Level level) {
-		if (origin == null)
-			origin = BlockPos.of(positions[current]);
-		byte kind = kinds[current];
-		if (kind == PP) {
-			Direction direction = SHAPE_ORDER[directionIndex++];
-			NeighborUpdater.executeShapeUpdate(level, direction.getOpposite(), origin.relative(direction), origin, shapes[current],
-					Block.UPDATE_CLIENTS, Block.UPDATE_LIMIT - 1);
-		} else {
-			BlockPos target;
-			if (kind == SINGLE_NC) {
-				target = origin;
-				directionIndex = NeighborUpdater.UPDATE_ORDER.length;
+		boolean skippedAir;
+		do {
+			byte kind = kinds[current];
+			if (kind == PP) {
+				if (origin == null)
+					origin = BlockPos.of(positions[current]);
+				Direction direction = SHAPE_ORDER[directionIndex++];
+				BlockState previous = neighborState(level, probe.setWithOffset(origin, direction));
+				skippedAir = previous == Blocks.AIR.defaultBlockState();
+				if (!skippedAir)
+					dispatchShape(level, previous, direction.getOpposite(), probe.immutable(), origin, shapes[current]);
 			} else {
-				int mask = directionMasks[current];
-				Direction direction = NeighborUpdater.UPDATE_ORDER[Integer.numberOfTrailingZeros(mask)];
-				directionMasks[current] = (byte) (mask & (mask - 1));
-				target = origin.relative(direction);
-				directionIndex = directionMasks[current] == 0 ? NeighborUpdater.UPDATE_ORDER.length : 0;
+				BlockPos target;
+				if (kind == SINGLE_NC) {
+					target = BlockPos.of(positions[current]);
+					directionIndex = NeighborUpdater.UPDATE_ORDER.length;
+				} else {
+					int mask = directionMasks[current];
+					Direction direction = NeighborUpdater.UPDATE_ORDER[Integer.numberOfTrailingZeros(mask)];
+					directionMasks[current] = (byte) (mask & (mask - 1));
+					long position = positions[current];
+					target = new BlockPos(BlockPos.getX(position) + direction.getStepX(), BlockPos.getY(position) + direction.getStepY(),
+							BlockPos.getZ(position) + direction.getStepZ());
+					directionIndex = directionMasks[current] == 0 ? NeighborUpdater.UPDATE_ORDER.length : 0;
+				}
+				skippedAir = false;
+				NeighborUpdater.executeUpdate(level, neighborState(level, target), target, source, null, false);
 			}
-			NeighborUpdater.executeUpdate(level, neighborState(level, target), target, source, null, false);
-		}
-		if (directionIndex == NeighborUpdater.UPDATE_ORDER.length) {
-			++current;
-			directionIndex = 0;
-			origin = null;
-		}
-		boolean more = current < size;
-		if (!more)
-			release();
-		return more;
+			if (directionIndex == NeighborUpdater.UPDATE_ORDER.length) {
+				++current;
+				directionIndex = 0;
+				origin = null;
+			}
+			if (current == size) {
+				release();
+				return false;
+			}
+			// Yield after every real callback so nested updates run before the next target.
+		} while (skippedAir);
+		return true;
 	}
 
 	@SuppressWarnings("null")
 	private BlockState neighborState(Level level, BlockPos pos) {
-		if (!level.isInValidBounds(pos)) {
-			return level.getBlockState(pos);
-		}
 		int x = pos.getX();
 		int y = pos.getY();
 		int z = pos.getZ();
 		int chunkX = x >> 4;
 		int chunkZ = z >> 4;
-		LevelChunk chunk = readChunk;
-		if (chunk == null || chunkX != readChunkX || chunkZ != readChunkZ) {
-			readChunk = chunk = level.getChunk(chunkX, chunkZ);
-			readChunkX = chunkX;
-			readChunkZ = chunkZ;
-			readSection = null;
-		}
 		int sectionY = y >> 4;
 		LevelChunkSection section = readSection;
-		if (section == null || sectionY != readSectionY) {
+		if (section == null || chunkX != readChunkX || chunkZ != readChunkZ || sectionY != readSectionY) {
+			if (!level.isInValidBounds(pos))
+				return level.getBlockState(pos);
+			LevelChunk chunk = readChunk;
+			if (chunk == null || chunkX != readChunkX || chunkZ != readChunkZ) {
+				readChunk = chunk = level.getChunk(chunkX, chunkZ);
+				readChunkX = chunkX;
+				readChunkZ = chunkZ;
+			}
 			readSection = section = chunk.getSection(chunk.getSectionIndex(y));
 			readSectionY = sectionY;
 		}
 		return section.hasOnlyAir() ? Blocks.AIR.defaultBlockState() : section.getBlockState(x & 15, y & 15, z & 15);
+	}
+
+	// NeighborUpdater.executeShapeUpdate with the live target already read and fixed UPDATE_CLIENTS flags.
+	private static void dispatchShape(Level level, BlockState previous, Direction from, BlockPos target, BlockPos origin, BlockState rail) {
+		try {
+			BlockState next = previous.updateShape(level, level, target, from, origin, rail, level.getRandom());
+			Block.updateOrDestroy(previous, next, level, target, Block.UPDATE_CLIENTS, Block.UPDATE_LIMIT - 1);
+		} catch (Throwable error) {
+			CrashReport report = CrashReport.forThrowable(error, "Exception while updating neighbour shapes");
+			CrashReportUtil.populateBlockDetails(report.addCategory("Block being updated"), level, target, previous);
+			CrashReportUtil.populateBlockDetails(report.addCategory("Neighbor block"), level, origin, rail);
+			throw new ReportedException(report);
+		}
 	}
 
 	private int bitIndex(long position) {
