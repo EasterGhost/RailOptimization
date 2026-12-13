@@ -6,6 +6,7 @@ import net.minecraft.core.Direction;
 import net.minecraft.world.level.Level;
 import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.level.chunk.LevelChunk;
+import net.minecraft.world.level.chunk.LevelChunkSection;
 
 final class RailNeighborSignalChecker {
 	private static final Direction[] SGN_DIR = new Direction[] { Direction.DOWN, Direction.UP, Direction.NORTH, Direction.SOUTH, Direction.WEST,
@@ -94,12 +95,15 @@ final class RailNeighborSignalChecker {
 
 	@SuppressWarnings("null")
 	private static boolean hasNeighborSignalInChunk(Level level, LevelChunk chunk, int x, int y, int z, MutableBlockPos scratchPos) {
+		int localY = y & 15;
+		LevelChunkSection section = localY >= 2 && localY <= 13 ? chunk.getSection(chunk.getSectionIndex(y)) : null;
 		for (Direction direction : SGN_DIR) {
 			int neighborX = x + direction.getStepX();
 			int neighborY = y + direction.getStepY();
 			int neighborZ = z + direction.getStepZ();
 			scratchPos.set(neighborX, neighborY, neighborZ);
-			BlockState neighborState = chunk.getBlockState(scratchPos);
+			BlockState neighborState = section == null ? chunk.getBlockState(scratchPos)
+					: section.getBlockState(neighborX & 15, neighborY & 15, neighborZ & 15);
 			if (neighborState.getSignal(level, scratchPos, direction) > 0) {
 				return true;
 			}
@@ -109,7 +113,8 @@ final class RailNeighborSignalChecker {
 
 			for (Direction directDirection : DIRECT_SGN_DIR[direction.ordinal()]) {
 				scratchPos.set(neighborX + directDirection.getStepX(), neighborY + directDirection.getStepY(), neighborZ + directDirection.getStepZ());
-				BlockState directState = chunk.getBlockState(scratchPos);
+				BlockState directState = section == null ? chunk.getBlockState(scratchPos)
+					: section.getBlockState(scratchPos.getX() & 15, scratchPos.getY() & 15, scratchPos.getZ() & 15);
 				if (directState.getDirectSignal(level, scratchPos, directDirection) > 0) {
 					return true;
 				}
