@@ -1,50 +1,58 @@
 <div align="center">
 
-<img src="common/src/main/resources/assets/icon.png" style="max-width:128px;max-height:128px" alt="RailOptimization Icon"/>
+<img src="common/src/main/resources/assets/icon.png" width="128" height="128" alt="RailOptimization Icon"/>
 
 # RailOptimization
 
-[![Mod Environment](https://img.shields.io/badge/Environment-Fabric%20%7C%20Forge%20%7C%20NeoForge-blue?style=round)](https://github.com/EasterGhost/RailOptimization)
+[![Mod loaders](https://img.shields.io/badge/Loaders-Fabric%20%7C%20Forge%20%7C%20NeoForge-blue?style=round)](https://github.com/EasterGhost/RailOptimization)
 [![Hits Of Code](https://hitsofcode.com/github/EasterGhost/RailOptimization?branch=main)](https://github.com/EasterGhost/RailOptimization)
 [![Modrinth Downloads](https://img.shields.io/modrinth/dt/railoptimization?style=round&logo=modrinth)](https://modrinth.com/mod/railoptimization)
 
-A simple mod that makes powered rails and activator rails update faster.
+Faster redstone updates for powered rails and activator rails.
+
+[Download on Modrinth](https://modrinth.com/mod/railoptimization/versions) · [Choose a build](#compatibility) · [Commands](#commands) · [Report an issue](https://github.com/EasterGhost/RailOptimization/issues)
 
 </div>
 
 ## About
 
-RailOptimization replaces repeated vanilla rail searches and recursive updates with short-lived caches and batched propagation. It is intended for builds with long powered rail lines, especially rail systems where many rails are updated by the same redstone change.
+RailOptimization speeds up rail lines that switch on and off together, including long climbs, descents, and mixed slopes. It uses vanilla's power range by default: one directly powered rail can light up eight more rails in each direction, for a total of 17.
 
-## Features
+When a line loses power, RailOptimization looks for other power sources and collects the rails to switch off in the same pass. It writes changed states in batches within each chunk section and removes duplicate neighbor notifications while preserving the update order that pistons and observers rely on.
 
-- Faster powered rail and activator rail on/off updates.
-- Optimized propagation for straight rails and ascending/descending rail chains.
-- Runtime toggle command for debugging or compatibility checks.
-- Configurable powered and activator rail signal range.
-- GameTest coverage for straight rails, slopes, observer updates, BUD-sensitive behavior, and vanilla/optimized comparisons.
+## Performance
+
+In local Fabric benchmarks, **RailOptimization 2.5** switched a mixed-slope line on and off up to **21× faster on Minecraft 26.1.2** and **17× faster on Minecraft 26.4**.
+
+| Minecraft | Loader | Straight line | Mixed slopes | Unchanged power |
+| --- | --- | ---: | ---: | ---: |
+| 26.4 | Fabric | 12.8× | 17.0× | 37.2× |
+| 26.4 | NeoForge | 11.8× | 15.2× | 37.1× |
+| 26.1.2 | Fabric | 15.7× | 21.0× | 49.4× |
+| 26.1.2 | NeoForge | 28.4× | 38.3× | 38.2× |
+
+Each figure is a peak speedup over the same Minecraft version and loader without RailOptimization. The first two tests toggle 17 rails with one lever. The last measures a neighbor update eight rails from the source while the rail stays powered.
 
 ## Compatibility
 
-For RailOptimization 2.0, use the jar that matches your Minecraft version range:
+Choose your Minecraft version and loader below. Each cell gives the filename suffix after `railoptimization-2.5+`. For example, **Minecraft 1.21.10 on Fabric** uses `railoptimization-2.5+mc1.21.9-fabric.jar`.
 
-| Jar | Loaders | Minecraft versions |
-| --- | --- | --- |
-| `railoptimization-<version>+mc1.20.1-fabric.jar` | Fabric | 1.20-1.21.1 |
-| `railoptimization-<version>+mc1.20.1-forge.jar` | Forge | 1.20-1.20.4 |
-| `railoptimization-<version>+mc1.20.1-forge.jar` | NeoForge | 1.20.1 |
-| `railoptimization-<version>+mc1.20.2-neoforge.jar` | NeoForge | 1.20.2-1.20.4 |
-| `railoptimization-<version>+mc1.20.5-neoforge.jar` | NeoForge | 1.20.5-1.20.6 |
-| `railoptimization-<version>+mc1.20.6-forge.jar` | Forge | 1.20.6 |
-| `railoptimization-<version>+mc1.21-neoforge.jar` | NeoForge | 1.21-1.21.1 |
-| `railoptimization-<version>+mc1.21.2-<loader>.jar` | Fabric, NeoForge | 1.21.2-1.21.4 |
-| `railoptimization-<version>+mc1.21.5-<loader>.jar` | Fabric, NeoForge | 1.21.5-1.21.10 |
-| `railoptimization-<version>+mc1.21.11-<loader>.jar` | Fabric, NeoForge | 1.21.11 |
-| `railoptimization-<version>+mc26.1.2-<loader>.jar` | Fabric, NeoForge | 26.1-26.3 |
+| Minecraft | Fabric | NeoForge | Forge |
+| --- | --- | --- | --- |
+| 26.4 | `mc26.4-fabric.jar` | `mc26.4-neoforge.jar` | — |
+| 26.1–26.3 | `mc26.1.2-fabric.jar` | `mc26.1.2-neoforge.jar` | — |
+| 1.21.11 | `mc1.21.11-fabric.jar` | `mc1.21.11-neoforge.jar` | — |
+| 1.21.9–1.21.10 | `mc1.21.9-fabric.jar` | `mc1.21.9-neoforge.jar` | — |
+| 1.21.5–1.21.8 | `mc1.21.5-fabric.jar` | `mc1.21.5-neoforge.jar` | — |
+| 1.21.2–1.21.4 | `mc1.21.2-fabric.jar` | `mc1.21.2-neoforge.jar` | — |
+| 1.21–1.21.1 | `mc1.20.1-fabric.jar` | `mc1.21-neoforge.jar` | — |
+| 1.20.6 | `mc1.20.1-fabric.jar` | `mc1.20.5-neoforge.jar` | `mc1.20.6-forge.jar` |
+| 1.20.5 | `mc1.20.1-fabric.jar` | `mc1.20.5-neoforge.jar` | — |
+| 1.20.2–1.20.4 | `mc1.20.1-fabric.jar` | `mc1.20.2-neoforge.jar` | `mc1.20.1-forge.jar` |
+| 1.20.1 | `mc1.20.1-fabric.jar` | `mc1.20.1-forge.jar` | `mc1.20.1-forge.jar` |
+| 1.20 | `mc1.20.1-fabric.jar` | — | `mc1.20.1-forge.jar` |
 
-Use the jar for your mod loader. Fabric builds require Fabric Loader and Fabric API. Forge and NeoForge builds require their respective loaders; the legacy NeoForge 1.20.1 loader uses the Forge jar. Forge has no Minecraft 1.20.5 release.
-
-The Minecraft version in a filename is the build target, not the only supported version. The same Fabric 1.20.1 jar supports the full 1.20-1.21.1 range; the Fabric and NeoForge 26.1.2 jars also support 26.3. Sources jars are for reference, not installation.
+Install the matching JAR in the `mods` folder. Fabric requires [Fabric API](https://modrinth.com/mod/fabric-api). **NeoForge 1.20.1 uses the Forge JAR.** Lithium is optional on all supported builds. Files ending in `-sources.jar` are for source code only.
 
 ## Commands
 
@@ -53,14 +61,16 @@ The Minecraft version in a filename is the build target, not the only supported 
 | `/railoptimization` | everyone | Shows the optimization state and current power limit |
 | `/railoptimization on` | admin | Enables the optimized update path |
 | `/railoptimization off` | admin | Disables the optimization and uses vanilla behavior |
-| `/railoptimization powerLimit <value>` | admin | Sets the runtime rail power limit; values are clamped to 1-64 (default: 8) |
+| `/railoptimization powerLimit <value>` | admin | Sets the propagation distance in each direction, clamped to 1–64 (default: 8) |
 | `/railoptimization reload` | admin | Reloads the configuration file |
 
 The optimization toggle and power limit are saved automatically in `railoptimization.json` in the loader's configuration directory. Use `/railoptimization reload` after editing the file manually.
 
+To compare a circuit with vanilla, use the default power limit of 8. Run `/railoptimization off`, trigger the circuit again, then run `/railoptimization on` to restore the optimization. If the results differ, [open an issue](https://github.com/EasterGhost/RailOptimization/issues) with your Minecraft version, loader, mod version, and a minimal reproduction.
+
 ## Build
 
-This branch builds against Minecraft 26.1.2 with Java 25. Older Minecraft targets have their own version branches.
+This branch targets **Minecraft 26.4** with **Java 25**. For Minecraft 26.1 through 26.3, use the [26.1-3 branch](https://github.com/EasterGhost/RailOptimization/tree/26.1-3). Older targets have their own version branches.
 
 ```bash
 ./gradlew :fabric:build
@@ -75,17 +85,6 @@ Run the loader-specific GameTests with:
 ./gradlew :fabric:runGameTest
 ./gradlew :neoforge:runGameTestServer
 ```
-
-## Notes
-
-- This mod only changes powered rail and activator rail update logic.
-- If you find a redstone contraption that behaves differently from vanilla, please open an issue with the Minecraft version, mod version, and a minimal reproduction.
-
-## Links
-
-- [Modrinth](https://modrinth.com/mod/railoptimization)
-- [GitHub](https://github.com/EasterGhost/RailOptimization)
-- [Issues](https://github.com/EasterGhost/RailOptimization/issues)
 
 ## Acknowledgements
 
