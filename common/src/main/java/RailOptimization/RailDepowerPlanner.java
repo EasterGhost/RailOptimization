@@ -4,7 +4,9 @@ import org.jspecify.annotations.NonNull;
 
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.BlockPos.MutableBlockPos;
+import net.minecraft.core.Direction;
 import net.minecraft.world.level.Level;
+import net.minecraft.world.level.block.Blocks;
 import net.minecraft.world.level.block.PoweredRailBlock;
 import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.level.block.state.properties.RailShape;
@@ -26,22 +28,34 @@ final class RailDepowerPlanner {
 		int second = scan(self, level, pos, state, false, context, limit, 0, limit);
 		if (second < 0)
 			return second;
+		// Extension scans may shorten the plan, but both original spans were checked for direct power.
+		int scannedFirst = first;
+		int scannedSecond = second;
 		if (!validateConnections(self, level, pos, state, true, context, 0, firstChecks)
 				|| !validateConnections(self, level, pos, state, false, context, limit, context.pendingConnectionChecks)) {
-			return NEEDS_GENERAL_QUERY;
+			return cacheBeforeFallback(context, scannedFirst, scannedSecond);
 		}
 
 		if (first == limit) {
 			first = scan(self, level, pos, state, true, context, 0, limit, limit * 2);
 			if (first < 0)
-				return first;
+				return cacheBeforeFallback(context, scannedFirst, scannedSecond);
 		}
 		if (second == limit) {
 			second = scan(self, level, pos, state, false, context, limit, limit, limit * 2);
 			if (second < 0)
-				return second;
+				return cacheBeforeFallback(context, scannedFirst, scannedSecond);
 		}
 		return (first << 8) | second;
+	}
+
+	private static int cacheBeforeFallback(RailUpdateContext context, int first, int second) {
+		RailSearchCache cache = context.searchCache;
+		for (int i = 0; i < first + second; ++i) {
+			long pos = context.connectedRailPositions[i < first ? i : context.railPowerLimit + i - first];
+			cache.putDirectSignal(pos, cache.directSignalEntry(pos), RailLogic.CHECKED_BLOCKED);
+		}
+		return NEEDS_GENERAL_QUERY;
 	}
 
 	@SuppressWarnings("null")
@@ -58,6 +72,9 @@ final class RailDepowerPlanner {
 			previousState = context.straightRailStates[offset + start - 1];
 		}
 		int previousShape = RailPath.railData(previousState) & RailStateAccess.SHAPE_MASK;
+		int initialStep = (previousShape << 1) | (forward ? 0 : 1);
+		Direction travel = RailPath.STEP_X[initialStep] != 0
+				? (forward ? Direction.WEST : Direction.EAST) : (forward ? Direction.SOUTH : Direction.NORTH);
 		int poweredLength = start;
 		int limit = context.railPowerLimit;
 		long connectionChecks = 0;
@@ -100,7 +117,15 @@ final class RailDepowerPlanner {
 			}
 
 			cursor.set(x, y, z);
-			if (context.hasNeighborSignal(level, cursor)) {
+			boolean powered;
+			if (index > limit) {
+				powered = context.hasNeighborSignal(level, cursor);
+			} else {
+				boolean skipPrevious = y == previousY && (previousState.getBlock() == Blocks.POWERED_RAIL || previousState.getBlock() == Blocks.ACTIVATOR_RAIL);
+				powered = RailNeighborSignalChecker.hasNeighborSignalFast(level, cursor, context.scratchPos, chunk, chunkX, chunkZ,
+						skipPrevious ? travel : null);
+			}
+			if (powered) {
 				return index <= limit ? KEEP_POWERED : Math.max(0, index - limit - 1);
 			}
 			int shape = RailPath.railData(state) & RailStateAccess.SHAPE_MASK;
