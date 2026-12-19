@@ -24,48 +24,36 @@ public final class RailSupportCache {
 
 	public static boolean shouldBeRemoved(BlockPos pos, Level level, RailShape shape) {
 		Cache cache = CACHE.get();
-		if (cache.writeDepth != 0)
-			return (supportFlags(pos, level, shape, false, cache.scratchPos) & SUPPORTED) == 0;
-		if (cache.level != level || cache.observedEpoch != cache.epoch.get())
+		if (cache.writeDepth == 0 && (cache.level != level || cache.observedEpoch != cache.epoch.get()))
 			refresh(cache, level);
-		long position = pos.asLong();
-		int index = (int) ((position * HASH_MULTIPLIER) >>> HASH_SHIFT);
-		if (cache.generations[index] == cache.generation && cache.positions[index] == position
-				&& cache.shapes[index] == shape.ordinal())
-			return false;
-		return checkAndRecord(cache, pos, level, shape, position, index);
-	}
-
-	private static boolean checkAndRecord(Cache cache, BlockPos pos, Level level, RailShape shape, long position, int index) {
-		int generation = cache.generation;
-		long epoch = cache.observedEpoch;
-		int flags = supportFlags(pos, level, shape, true, cache.scratchPos);
-		if (flags == REUSABLE && cache.level == level && cache.writeDepth == 0 && cache.generation == generation
-				&& cache.epoch.get() == epoch) {
-			cache.positions[index] = position;
-			cache.shapes[index] = (byte) shape.ordinal();
-			cache.generations[index] = generation;
-		}
-		return (flags & SUPPORTED) == 0;
-	}
-
-	private static int supportFlags(BlockPos pos, Level level, RailShape shape, boolean allowReuse, MutableBlockPos scratchPos) {
 		int x = pos.getX();
 		int y = pos.getY();
 		int z = pos.getZ();
-		int below = supportFlags(level, scratchPos.set(x, y - 1, z), allowReuse);
-		if (below == 0)
-			return 0;
-		switch (shape) {
-			case ASCENDING_EAST -> scratchPos.set(x + 1, y, z);
-			case ASCENDING_WEST -> scratchPos.set(x - 1, y, z);
-			case ASCENDING_NORTH -> scratchPos.set(x, y, z - 1);
-			case ASCENDING_SOUTH -> scratchPos.set(x, y, z + 1);
-			default -> {
-				return below;
-			}
+		if (!supported(cache, level, x, y - 1, z))
+			return true;
+		return switch (shape) {
+			case ASCENDING_EAST -> !supported(cache, level, x + 1, y, z);
+			case ASCENDING_WEST -> !supported(cache, level, x - 1, y, z);
+			case ASCENDING_NORTH -> !supported(cache, level, x, y, z - 1);
+			case ASCENDING_SOUTH -> !supported(cache, level, x, y, z + 1);
+			default -> false;
+		};
+	}
+
+	private static boolean supported(Cache cache, Level level, int x, int y, int z) {
+		boolean reuse = cache.writeDepth == 0 && cache.level == level;
+		long position = BlockPos.asLong(x, y, z);
+		int index = (int) ((position * HASH_MULTIPLIER) >>> HASH_SHIFT);
+		int generation = cache.generation;
+		if (reuse && cache.generations[index] == generation && cache.positions[index] == position)
+			return true;
+		long epoch = cache.observedEpoch;
+		int flags = supportFlags(level, cache.scratchPos.set(x, y, z), reuse);
+		if (flags == REUSABLE && cache.level == level && cache.writeDepth == 0 && cache.generation == generation && cache.epoch.get() == epoch) {
+			cache.positions[index] = position;
+			cache.generations[index] = generation;
 		}
-		return below & supportFlags(level, scratchPos, allowReuse);
+		return (flags & SUPPORTED) != 0;
 	}
 
 	@SuppressWarnings("null")
@@ -99,7 +87,6 @@ public final class RailSupportCache {
 		final MutableBlockPos scratchPos = new MutableBlockPos();
 		final long[] positions = new long[CAPACITY];
 		final int[] generations = new int[CAPACITY];
-		final byte[] shapes = new byte[CAPACITY];
 		Level level;
 		AtomicLong epoch;
 		long observedEpoch;
