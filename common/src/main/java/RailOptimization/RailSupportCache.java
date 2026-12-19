@@ -67,7 +67,7 @@ public final class RailSupportCache {
 		BlockState state = level.getBlockState(pos);
 		if (!state.isFaceSturdy(level, pos, Direction.UP, SupportType.RIGID))
 			return 0;
-		return allowReuse && !state.getBlock().hasDynamicShape() && !state.hasBlockEntity() ? REUSABLE : SUPPORTED;
+		return allowReuse && !state.getBlock().hasDynamicShape() ? REUSABLE : SUPPORTED;
 	}
 
 	private static void refresh(Cache cache, Level level) {
