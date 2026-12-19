@@ -9,6 +9,7 @@ import net.minecraft.world.level.Level;
 import net.minecraft.world.level.block.SupportType;
 import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.level.block.state.properties.RailShape;
+import org.jspecify.annotations.Nullable;
 
 public final class RailSupportCache {
 
@@ -24,23 +25,28 @@ public final class RailSupportCache {
 
 	public static boolean shouldBeRemoved(BlockPos pos, Level level, RailShape shape) {
 		Cache cache = CACHE.get();
-		if (cache.writeDepth == 0 && (cache.level != level || cache.observedEpoch != cache.epoch.get()))
+		RailNotificationBatch batch = level.neighborUpdater instanceof RailNeighborBatchAccess access ? access.railoptimization$currentBatch() : null;
+		if (batch == null && cache.writeDepth == 0 && (cache.level != level || cache.observedEpoch != cache.epoch.get()))
 			refresh(cache, level);
 		int x = pos.getX();
 		int y = pos.getY();
 		int z = pos.getZ();
-		if (!supported(cache, level, x, y - 1, z))
+		if (!supported(cache, batch, level, x, y - 1, z))
 			return true;
 		return switch (shape) {
-			case ASCENDING_EAST -> !supported(cache, level, x + 1, y, z);
-			case ASCENDING_WEST -> !supported(cache, level, x - 1, y, z);
-			case ASCENDING_NORTH -> !supported(cache, level, x, y, z - 1);
-			case ASCENDING_SOUTH -> !supported(cache, level, x, y, z + 1);
+			case ASCENDING_EAST -> !supported(cache, batch, level, x + 1, y, z);
+			case ASCENDING_WEST -> !supported(cache, batch, level, x - 1, y, z);
+			case ASCENDING_NORTH -> !supported(cache, batch, level, x, y, z - 1);
+			case ASCENDING_SOUTH -> !supported(cache, batch, level, x, y, z + 1);
 			default -> false;
 		};
 	}
 
-	private static boolean supported(Cache cache, Level level, int x, int y, int z) {
+	private static boolean supported(Cache cache, @Nullable RailNotificationBatch batch, Level level, int x, int y, int z) {
+		if (batch != null) {
+			BlockPos pos = cache.scratchPos.set(x, y, z);
+			return batch.neighborState(level, pos).isFaceSturdy(level, pos, Direction.UP, SupportType.RIGID);
+		}
 		boolean reuse = cache.writeDepth == 0 && cache.level == level;
 		long position = BlockPos.asLong(x, y, z);
 		int index = (int) ((position * HASH_MULTIPLIER) >>> HASH_SHIFT);

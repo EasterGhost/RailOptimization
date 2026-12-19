@@ -226,7 +226,7 @@ public final class RailNotificationBatch implements CollectingNeighborUpdater.Ne
 	}
 
 	@SuppressWarnings("null")
-	private BlockState neighborState(Level level, BlockPos pos) {
+	BlockState neighborState(Level level, BlockPos pos) {
 		int x = pos.getX();
 		int y = pos.getY();
 		int z = pos.getZ();
