@@ -69,14 +69,13 @@ public final class RailNotificationBatchTestCases {
 										Component.literal("Planner size/cost mismatch"));
 								helper.assertTrue(field(type, "source").get(indexed) == states[0].getBlock(), Component.literal("Wrong batch notification source"));
 								long[] actualPositions = (long[]) field(type, "positions").get(indexed);
-								byte[] actualKinds = (byte[]) field(type, "kinds").get(indexed);
+								byte[] tasks = (byte[]) field(type, "tasks").get(indexed);
 								BlockState[] actualShapes = (BlockState[]) field(type, "shapes").get(indexed);
-								byte[] actualMasks = (byte[]) field(type, "directionMasks").get(indexed);
 								for (int index = 0; index < size; ++index) {
 									Notification expected = reference.notifications.get(index);
-									helper.assertTrue(actualPositions[index] == expected.position && actualKinds[index] == expected.kind
-											&& (expected.kind != 1 || actualShapes[index] == expected.shape)
-											&& (expected.kind != 0 || actualMasks[index] == expected.mask),
+									int expectedTask = expected.kind == 0 ? expected.mask : -expected.kind;
+									helper.assertTrue(actualPositions[index] == expected.position && tasks[index] == expectedTask
+											&& (expected.kind != 1 || actualShapes[index] == expected.shape),
 											Component.literal("Planner sequence differs at " + index));
 								}
 								++cases;

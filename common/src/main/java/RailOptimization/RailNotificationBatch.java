@@ -23,9 +23,9 @@ import org.jspecify.annotations.NonNull;
 import org.jspecify.annotations.Nullable;
 
 public final class RailNotificationBatch implements CollectingNeighborUpdater.NeighborUpdates {
-	private static final byte NC = 0;
-	private static final byte PP = 1;
-	private static final byte SINGLE_NC = 2;
+	// Only ordinary NC tasks use a nonnegative six-direction mask.
+	private static final byte PP = -1;
+	private static final byte SINGLE_NC = -2;
 	private static final Direction[] SHAPE_ORDER = { Direction.WEST, Direction.EAST, Direction.NORTH, Direction.SOUTH, Direction.DOWN, Direction.UP };
 	private static final ThreadLocal<ArrayDeque<RailNotificationBatch>> POOL = ThreadLocal.withInitial(ArrayDeque::new);
 	private static final int WEST = directionBit(Direction.WEST);
@@ -36,8 +36,7 @@ public final class RailNotificationBatch implements CollectingNeighborUpdater.Ne
 	private static final int UP = directionBit(Direction.UP);
 	private final long[] positions;
 	private final BlockState[] shapes;
-	private final byte[] kinds;
-	private final byte[] directionMasks;
+	private final byte[] tasks;
 	private final byte[] seen;
 	private final int columnMask;
 	private final BlockPos.MutableBlockPos probe = new BlockPos.MutableBlockPos();
@@ -58,8 +57,7 @@ public final class RailNotificationBatch implements CollectingNeighborUpdater.Ne
 		int capacity = railCount * 4 + 2;
 		positions = new long[capacity];
 		shapes = new BlockState[capacity];
-		kinds = new byte[capacity];
-		directionMasks = new byte[capacity];
+		tasks = new byte[capacity];
 		// Cover the contiguous rail columns plus one target beyond each end.
 		seen = new byte[Integer.highestOneBit(railCount + 1) << 1];
 		columnMask = seen.length - 1;
@@ -137,7 +135,7 @@ public final class RailNotificationBatch implements CollectingNeighborUpdater.Ne
 	private void appendNeighbors(Level level, long position, @Nullable Direction skipped) {
 		++cost;
 		int column = column(position);
-		int y = BlockPos.getY(position);
+		int y = (int) position & 7;
 		// Out-of-plane neighbors have a unique source. In-plane targets span at most Y +/- 2 per column.
 		int mask = eastWest ? NORTH | SOUTH : WEST | EAST;
 		int negative = eastWest ? WEST : NORTH;
@@ -152,14 +150,13 @@ public final class RailNotificationBatch implements CollectingNeighborUpdater.Ne
 		if ((previous & below) == 0) mask |= DOWN;
 		if ((previous & above) == 0) mask |= UP;
 		positions[size] = position;
-		kinds[size] = NC;
-		directionMasks[size++] = (byte) mask;
+		tasks[size++] = (byte) mask;
 	}
 
 	private void shape(RailChangeList changes, int index) {
 		positions[size] = changes.position(index);
 		shapes[size] = changes.target(index);
-		kinds[size++] = PP;
+		tasks[size++] = PP;
 		cost += SHAPE_ORDER.length;
 	}
 
@@ -169,7 +166,7 @@ public final class RailNotificationBatch implements CollectingNeighborUpdater.Ne
 		if (!mark(column(target), BlockPos.getY(target)))
 			return;
 		positions[size] = target;
-		kinds[size++] = SINGLE_NC;
+		tasks[size++] = SINGLE_NC;
 	}
 
 	public int taskCost() {
@@ -185,8 +182,8 @@ public final class RailNotificationBatch implements CollectingNeighborUpdater.Ne
 	public boolean runNext(@NonNull Level level) {
 		boolean skippedAir;
 		do {
-			byte kind = kinds[current];
-			if (kind == PP) {
+			int task = tasks[current];
+			if (task == PP) {
 				if (origin == null)
 					origin = BlockPos.of(positions[current]);
 				Direction direction = SHAPE_ORDER[directionIndex++];
@@ -196,17 +193,17 @@ public final class RailNotificationBatch implements CollectingNeighborUpdater.Ne
 					dispatchShape(level, previous, direction.getOpposite(), probe.immutable(), origin, shapes[current]);
 			} else {
 				BlockPos target;
-				if (kind == SINGLE_NC) {
+				if (task == SINGLE_NC) {
 					target = BlockPos.of(positions[current]);
 					directionIndex = NeighborUpdater.UPDATE_ORDER.length;
 				} else {
-					int mask = directionMasks[current];
+					int mask = task;
 					Direction direction = NeighborUpdater.UPDATE_ORDER[Integer.numberOfTrailingZeros(mask)];
-					directionMasks[current] = (byte) (mask & (mask - 1));
+					tasks[current] = (byte) (mask & (mask - 1));
 					long position = positions[current];
 					target = new BlockPos(BlockPos.getX(position) + direction.getStepX(), BlockPos.getY(position) + direction.getStepY(),
 							BlockPos.getZ(position) + direction.getStepZ());
-					directionIndex = directionMasks[current] == 0 ? NeighborUpdater.UPDATE_ORDER.length : 0;
+					directionIndex = tasks[current] == 0 ? NeighborUpdater.UPDATE_ORDER.length : 0;
 				}
 				skippedAir = false;
 				NeighborUpdater.executeUpdate(level, neighborState(level, target), target, source, null, false);
@@ -297,13 +294,13 @@ public final class RailNotificationBatch implements CollectingNeighborUpdater.Ne
 	@Override
 	public void forEachUpdatedPos(@NonNull Consumer<BlockPos> output) {
 		BlockPos source = BlockPos.of(positions[current]);
-		if (kinds[current] == SINGLE_NC) {
+		if (tasks[current] == SINGLE_NC) {
 			output.accept(source);
-		} else if (kinds[current] == PP) {
+		} else if (tasks[current] == PP) {
 			for (int index = directionIndex; index < SHAPE_ORDER.length; ++index)
 				output.accept(source.relative(SHAPE_ORDER[index]));
 		} else {
-			for (int mask = directionMasks[current]; mask != 0; mask &= mask - 1) {
+			for (int mask = tasks[current]; mask != 0; mask &= mask - 1) {
 				output.accept(source.relative(NeighborUpdater.UPDATE_ORDER[Integer.numberOfTrailingZeros(mask)]));
 			}
 		}
