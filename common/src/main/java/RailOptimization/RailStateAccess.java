@@ -6,4 +6,6 @@ public interface RailStateAccess {
 	int INITIALIZED_MASK = 1 << 5;
 
 	int railoptimization$getRailData();
+
+	boolean railoptimization$skipRailNC();
 }

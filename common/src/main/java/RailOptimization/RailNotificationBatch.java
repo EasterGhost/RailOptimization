@@ -180,7 +180,7 @@ public final class RailNotificationBatch implements CollectingNeighborUpdater.Ne
 	@SuppressWarnings("null")
 	@Override
 	public boolean runNext(@NonNull Level level) {
-		boolean skippedAir;
+		boolean skipped;
 		do {
 			int task = tasks[current];
 			if (task == PP) {
@@ -188,25 +188,26 @@ public final class RailNotificationBatch implements CollectingNeighborUpdater.Ne
 					origin = BlockPos.of(positions[current]);
 				Direction direction = SHAPE_ORDER[directionIndex++];
 				BlockState previous = neighborState(level, probe.setWithOffset(origin, direction));
-				skippedAir = previous == Blocks.AIR.defaultBlockState();
-				if (!skippedAir)
+				skipped = previous == Blocks.AIR.defaultBlockState();
+				if (!skipped)
 					dispatchShape(level, previous, direction.getOpposite(), probe.immutable(), origin, shapes[current]);
 			} else {
-				BlockPos target;
 				if (task == SINGLE_NC) {
-					target = BlockPos.of(positions[current]);
+					probe.set(positions[current]);
 					directionIndex = NeighborUpdater.UPDATE_ORDER.length;
 				} else {
 					int mask = task;
 					Direction direction = NeighborUpdater.UPDATE_ORDER[Integer.numberOfTrailingZeros(mask)];
 					tasks[current] = (byte) (mask & (mask - 1));
 					long position = positions[current];
-					target = new BlockPos(BlockPos.getX(position) + direction.getStepX(), BlockPos.getY(position) + direction.getStepY(),
+					probe.set(BlockPos.getX(position) + direction.getStepX(), BlockPos.getY(position) + direction.getStepY(),
 							BlockPos.getZ(position) + direction.getStepZ());
 					directionIndex = tasks[current] == 0 ? NeighborUpdater.UPDATE_ORDER.length : 0;
 				}
-				skippedAir = false;
-				NeighborUpdater.executeUpdate(level, neighborState(level, target), target, source, null, false);
+				BlockState state = neighborState(level, probe);
+				skipped = ((RailStateAccess) (Object) state).railoptimization$skipRailNC();
+				if (!skipped)
+					NeighborUpdater.executeUpdate(level, state, probe.immutable(), source, null, false);
 			}
 			if (directionIndex == NeighborUpdater.UPDATE_ORDER.length) {
 				++current;
@@ -218,7 +219,7 @@ public final class RailNotificationBatch implements CollectingNeighborUpdater.Ne
 				return false;
 			}
 			// Yield after every real callback so nested updates run before the next target.
-		} while (skippedAir);
+		} while (skipped);
 		return true;
 	}
 

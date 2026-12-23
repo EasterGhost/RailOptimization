@@ -16,6 +16,7 @@ import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
 import net.minecraft.gametest.framework.GameTestHelper;
 import net.minecraft.network.chat.Component;
+import net.minecraft.world.level.block.Block;
 import net.minecraft.world.level.block.Blocks;
 import net.minecraft.world.level.block.FaceAttachedHorizontalDirectionalBlock;
 import net.minecraft.world.level.block.LeverBlock;
@@ -64,16 +65,47 @@ public class RailOptimizationNotificationControlGameTest extends RailOptimizatio
 		verifyEndpointControls(helper, Direction.NORTH);
 	}
 
+	@GameTest(environment = "railoptimization-gametest:serial_197", structure = "railoptimization-gametest:review_tall_empty", maxTicks = 100, padding = 40)
+	public void railBatchKeepsGameMasterCallbacks(GameTestHelper helper) {
+		Fixture fixture = placeFixture(helper, new BlockPos(3, RAIL_Y, 3), Direction.EAST, Direction.SOUTH, RailShape.EAST_WEST, false, true);
+		Block[] technical = {Blocks.COMMAND_BLOCK, Blocks.CHAIN_COMMAND_BLOCK, Blocks.REPEATING_COMMAND_BLOCK,
+				Blocks.STRUCTURE_BLOCK, Blocks.TEST_BLOCK, Blocks.JIGSAW, Blocks.TEST_INSTANCE_BLOCK};
+		helper.startSequence().thenIdle(2).thenExecute(() -> {
+			placeOrderRecorder(helper, fixture.probes()[technical.length], fixture.rails());
+			for (int i = 0; i < technical.length; i++) {
+				helper.setBlock(fixture.probes()[i], technical[i]);
+			}
+			BlockPos[] targets = absolute(helper, fixture.probes());
+			BlockPos[] rails = absolute(helper, fixture.rails());
+			for (boolean optimized : new boolean[] {false, true}) {
+				setMode(helper, fixture, optimized);
+				for (boolean powered : new boolean[] {true, false}) {
+					var updates = RailNeighborUpdateTrace.capture(helper.getLevel(), targets, rails, () -> helper.pullLever(fixture.lever()));
+					assertRailsPowered(helper, fixture.rails(), powered);
+					boolean[] received = new boolean[targets.length];
+					for (var update : updates) {
+						if (update.sourceBlock().equals("minecraft:powered_rail")) received[update.target()] = true;
+					}
+					for (int i = 0; i < targets.length; i++) {
+						boolean emptyCallback = i < technical.length && (technical[i] == Blocks.JIGSAW || technical[i] == Blocks.TEST_INSTANCE_BLOCK);
+						boolean expected = !optimized || !emptyCallback;
+						helper.assertTrue(received[i] == expected, Component.literal("Unexpected rail NC at " + targets[i] + ", optimized=" + optimized));
+					}
+				}
+			}
+		}).thenSucceed();
+	}
+
 	private static void verifyEndpointControls(GameTestHelper helper, Direction axis) {
 		Direction side = axis.getAxis() == Direction.Axis.X ? Direction.SOUTH : Direction.EAST;
 		RailShape shape = axis.getAxis() == Direction.Axis.X ? RailShape.EAST_WEST : RailShape.NORTH_SOUTH;
-		Fixture lower = placeFixture(helper, new BlockPos(3, RAIL_Y, 3), axis, side, shape, false, true);
-		Fixture upper = placeFixture(helper, mirrorCopy(lower.rails()[0]), axis, side, shape, false, true);
+		Fixture lower = placeFixture(helper, new BlockPos(3, RAIL_Y, 3), axis, side, shape, true, true);
+		Fixture upper = placeFixture(helper, mirrorCopy(lower.rails()[0]), axis, side, shape, true, true);
 		helper.startSequence().thenIdle(2).thenExecute(() -> {
-			PairTrace vv = runPair(helper, lower, upper, false, false, false, shape, false);
-			PairTrace oo = runPair(helper, lower, upper, true, true, true, shape, false);
-			PairTrace vo = runPair(helper, lower, upper, false, true, true, shape, false);
-			PairTrace ov = runPair(helper, lower, upper, true, false, false, shape, false);
+			PairTrace vv = runPair(helper, lower, upper, false, false, false, shape, true);
+			PairTrace oo = runPair(helper, lower, upper, true, true, true, shape, true);
+			PairTrace vo = runPair(helper, lower, upper, false, true, true, shape, true);
+			PairTrace ov = runPair(helper, lower, upper, true, false, false, shape, true);
 			writeEvidence("ends_branch_" + axis.getName() + ".json", Map.of("VV", vv, "OO", oo, "VO", vo, "OV", ov));
 			assertEqual(helper, vv.lower(), vv.upper(), "endpoint vanilla/vanilla control");
 			assertEqual(helper, oo.lower(), oo.upper(), "endpoint optimized/optimized control");
@@ -162,6 +194,10 @@ public class RailOptimizationNotificationControlGameTest extends RailOptimizatio
 				absolute(helper, fixture.probes()), absolute(helper, fixture.rails()), () -> helper.pullLever(fixture.lever()));
 		helper.assertBlockProperty(fixture.lever(), LeverBlock.POWERED, powering);
 		assertRailsPowered(helper, fixture.rails(), powering);
+		if (!recorders && RailLogicTestAccess.positionMode(helper.absolutePos(fixture.rails()[0])) == RailLogicTestAccess.MODE_OPTIMIZED) {
+			helper.assertTrue(updates.isEmpty(), Component.literal("empty NC callback was dispatched: " + updates));
+			return updates;
+		}
 		int previousRecorderOrder = 0;
 		boolean[] seen = new boolean[fixture.probes().length];
 		for (RailNeighborUpdateTrace.Update update : updates) {
@@ -214,7 +250,7 @@ public class RailOptimizationNotificationControlGameTest extends RailOptimizatio
 			if (recorders) {
 				placeOrderRecorder(helper, probe, rails);
 			} else {
-				helper.setBlock(probe, Blocks.STONE);
+				helper.setBlock(probe, probe.equals(probes[0]) ? Blocks.AIR : Blocks.STONE);
 			}
 		}
 		return new Fixture(rails, probes, lever);

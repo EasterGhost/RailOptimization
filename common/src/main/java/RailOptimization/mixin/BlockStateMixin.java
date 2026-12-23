@@ -1,5 +1,6 @@
 package RailOptimization.mixin;
 
+import RailOptimization.RailNeighborPolicy;
 import RailOptimization.RailStateAccess;
 import net.minecraft.world.level.block.PoweredRailBlock;
 import net.minecraft.world.level.block.state.BlockState;
@@ -11,6 +12,13 @@ import org.spongepowered.asm.mixin.Unique;
 public abstract class BlockStateMixin implements RailStateAccess {
 	@Unique
 	private byte railoptimization$railData;
+	@Unique
+	private final boolean railoptimization$skipRailNC = RailNeighborPolicy.skip(((BlockState) (Object) this).getBlock());
+
+	@Override
+	public boolean railoptimization$skipRailNC() {
+		return railoptimization$skipRailNC;
+	}
 
 	@Override
 	public int railoptimization$getRailData() {
