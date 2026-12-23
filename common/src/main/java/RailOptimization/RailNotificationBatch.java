@@ -192,22 +192,31 @@ public final class RailNotificationBatch implements CollectingNeighborUpdater.Ne
 				if (!skipped)
 					dispatchShape(level, previous, direction.getOpposite(), probe.immutable(), origin, shapes[current]);
 			} else {
-				if (task == SINGLE_NC) {
-					probe.set(positions[current]);
-					directionIndex = NeighborUpdater.UPDATE_ORDER.length;
-				} else {
-					int mask = task;
-					Direction direction = NeighborUpdater.UPDATE_ORDER[Integer.numberOfTrailingZeros(mask)];
-					tasks[current] = (byte) (mask & (mask - 1));
-					long position = positions[current];
-					probe.set(BlockPos.getX(position) + direction.getStepX(), BlockPos.getY(position) + direction.getStepY(),
-							BlockPos.getZ(position) + direction.getStepZ());
-					directionIndex = tasks[current] == 0 ? NeighborUpdater.UPDATE_ORDER.length : 0;
-				}
-				BlockState state = neighborState(level, probe);
-				skipped = ((RailStateAccess) (Object) state).railoptimization$skipRailNC();
-				if (!skipped)
+				long position = positions[current];
+				int x = BlockPos.getX(position);
+				int y = BlockPos.getY(position);
+				int z = BlockPos.getZ(position);
+				int mask = task;
+				BlockState state;
+				do {
+					if (mask == SINGLE_NC) {
+						probe.set(x, y, z);
+						mask = 0;
+					} else {
+						Direction direction = NeighborUpdater.UPDATE_ORDER[Integer.numberOfTrailingZeros(mask)];
+						mask &= mask - 1;
+						probe.set(x + direction.getStepX(), y + direction.getStepY(), z + direction.getStepZ());
+					}
+					state = neighborState(level, probe);
+					skipped = ((RailStateAccess) (Object) state).railoptimization$skipRailNC();
+				} while (skipped && mask != 0);
+				directionIndex = mask == 0 ? NeighborUpdater.UPDATE_ORDER.length : 0;
+				if (!skipped) {
+					// Publish the resume point before a callback can enqueue nested work.
+					if (task != SINGLE_NC)
+						tasks[current] = (byte) mask;
 					NeighborUpdater.executeUpdate(level, state, probe.immutable(), source, null, false);
+				}
 			}
 			if (directionIndex == NeighborUpdater.UPDATE_ORDER.length) {
 				++current;
