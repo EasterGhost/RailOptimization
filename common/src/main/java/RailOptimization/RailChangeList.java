@@ -80,6 +80,15 @@ final class RailChangeList {
 		return !hasSlope && split == 1 && size > 1;
 	}
 
+	boolean secondBranchFirst(int split, boolean eastWest) {
+		if (hasSlope && split > 1 && split < size) {
+			int firstY = BlockPos.getY(positions[1]);
+			int secondY = BlockPos.getY(positions[split]);
+			if (firstY != secondY) return secondY > firstY;
+		}
+		return !eastWest;
+	}
+
 	long[] positions() {
 		return positions;
 	}

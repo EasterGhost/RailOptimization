@@ -78,43 +78,38 @@ public final class RailNotificationBatch implements CollectingNeighborUpdater.Ne
 	}
 
 	private void plan(Level level, int split, RailChangeList changes) {
-		int firstCount = split - 1;
-		int secondEnd = changes.size() - 1;
+		boolean secondFirst = changes.secondBranchFirst(split, eastWest);
+		int end = changes.size();
 		boolean endpoint = changes.isFlatSourceAtFirstEnd(split);
 		source = changes.state(0).getBlock();
 		long sourcePosition = changes.position(0);
-		if (eastWest) {
-			for (int index = firstCount; index >= 1; --index)
-				rail(level, changes, index);
-			if (endpoint)
-				single(sourcePosition, Direction.WEST);
-			for (int index = secondEnd; index >= split; --index)
-				rail(level, changes, index);
-			appendNeighbors(level, sourcePosition, endpoint ? Direction.WEST : null);
-		} else {
+		if (!eastWest)
 			appendNeighbors(level, sourcePosition, endpoint ? Direction.SOUTH : null);
-			branch(level, changes, split, secondEnd);
-			if (endpoint)
-				single(sourcePosition, Direction.SOUTH);
-			branch(level, changes, 1, firstCount);
-		}
+		branch(level, changes, secondFirst ? split : 1, secondFirst ? end : split);
+		if (endpoint)
+			single(sourcePosition, eastWest ? Direction.WEST : Direction.SOUTH);
+		branch(level, changes, secondFirst ? 1 : split, secondFirst ? split : end);
+		if (eastWest)
+			appendNeighbors(level, sourcePosition, endpoint ? Direction.WEST : null);
 		shape(changes, 0);
 		support(level, changes, 0);
 	}
 
 	private void branch(Level level, RailChangeList changes, int start, int end) {
-		for (int index = start; index <= end; ++index)
+		if (eastWest) {
+			for (int index = end - 1; index >= start; --index) {
+				appendNeighbors(level, changes.position(index), null);
+				shape(changes, index);
+				support(level, changes, index);
+			}
+			return;
+		}
+		for (int index = start; index < end; ++index)
 			appendNeighbors(level, changes.position(index), null);
-		for (int index = end; index >= start; --index) {
+		for (int index = end - 1; index >= start; --index) {
 			shape(changes, index);
 			support(level, changes, index);
 		}
-	}
-
-	private void rail(Level level, RailChangeList changes, int index) {
-		appendNeighbors(level, changes.position(index), null);
-		shape(changes, index);
-		support(level, changes, index);
 	}
 
 	private void support(Level level, RailChangeList changes, int index) {

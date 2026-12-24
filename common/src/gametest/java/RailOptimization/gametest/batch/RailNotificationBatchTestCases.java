@@ -1,5 +1,6 @@
 package RailOptimization.gametest.batch;
 
+import RailOptimization.RailLogic;
 import RailOptimization.RailNeighborBatchAccess;
 import RailOptimization.RailNotificationBatch;
 import java.lang.reflect.Constructor;
@@ -13,17 +14,80 @@ import java.util.function.Consumer;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
 import net.minecraft.gametest.framework.GameTestHelper;
+import net.minecraft.gametest.framework.GameTestSequence;
 import net.minecraft.network.chat.Component;
 import net.minecraft.world.level.Level;
 import net.minecraft.world.level.block.Block;
 import net.minecraft.world.level.block.Blocks;
+import net.minecraft.world.level.block.FaceAttachedHorizontalDirectionalBlock;
+import net.minecraft.world.level.block.LeverBlock;
+import net.minecraft.world.level.block.ObserverBlock;
 import net.minecraft.world.level.block.PoweredRailBlock;
+import net.minecraft.world.level.block.piston.PistonBaseBlock;
 import net.minecraft.world.level.block.state.BlockState;
+import net.minecraft.world.level.block.state.properties.AttachFace;
 import net.minecraft.world.level.block.state.properties.RailShape;
 import net.minecraft.world.level.redstone.CollectingNeighborUpdater;
 import net.minecraft.world.level.redstone.NeighborUpdater;
 
 public final class RailNotificationBatchTestCases {
+	public static void uphillObserverWins(GameTestHelper helper, Consumer<BlockPos> markVanilla) {
+		GameTestSequence sequence = helper.startSequence();
+		int row = 0;
+		for (Direction uphill : Direction.Plane.HORIZONTAL) {
+			for (boolean flatSource : new boolean[]{false, true}) {
+				for (boolean optimized : new boolean[]{false, true}) {
+					BlockPos center = new BlockPos(8 + 10 * row, optimized ? 4 : 24, flatSource ? 18 : 8);
+					observerCompetition(helper, sequence, center, uphill, flatSource, optimized, markVanilla);
+				}
+			}
+			++row;
+		}
+		sequence.thenSucceed();
+	}
+
+	private static void observerCompetition(GameTestHelper helper, GameTestSequence sequence, BlockPos center,
+			Direction uphill, boolean flatSource, boolean optimized, Consumer<BlockPos> markVanilla) {
+		Direction side = uphill.getClockWise();
+		BlockPos low = center.relative(uphill.getOpposite()).below(flatSource ? 1 : 0);
+		BlockPos high = center.relative(uphill).above(flatSource ? 0 : 1);
+		var rails = List.of(low, center, high);
+		for (BlockPos rail : rails) {
+			if (!optimized) markVanilla.accept(helper.absolutePos(rail));
+			helper.setBlock(rail.below(), Blocks.STONE);
+		}
+		for (BlockPos rail : rails) helper.setBlock(rail, Blocks.POWERED_RAIL);
+		for (BlockPos rail : List.of(low, high)) {
+			helper.setBlock(rail.relative(side), Blocks.OBSERVER.defaultBlockState().setValue(ObserverBlock.FACING, side.getOpposite()));
+		}
+		BlockPos lowerPiston = low.relative(uphill).relative(side, 2);
+		BlockPos upperPiston = high.relative(side, 2);
+		helper.setBlock(low.relative(side, 2), Blocks.STONE);
+		helper.setBlock(lowerPiston, Blocks.PISTON.defaultBlockState().setValue(PistonBaseBlock.FACING, Direction.UP));
+		helper.setBlock(upperPiston, Blocks.PISTON.defaultBlockState().setValue(PistonBaseBlock.FACING, uphill.getOpposite()));
+		BlockPos lever = center.relative(side.getOpposite());
+		helper.setBlock(lever.below(), Blocks.GLASS);
+		helper.setBlock(lever, Blocks.LEVER.defaultBlockState().setValue(FaceAttachedHorizontalDirectionalBlock.FACE, AttachFace.FLOOR));
+		for (boolean on : new boolean[]{true, false}) {
+			sequence.thenIdle(5).thenExecute(() -> {
+				helper.assertBlockProperty(upperPiston, PistonBaseBlock.EXTENDED, false);
+				helper.assertBlockProperty(lowerPiston, PistonBaseBlock.EXTENDED, false);
+				boolean previous = RailLogic.isOptimizationEnabled();
+				try {
+					RailLogic.setOptimizationEnabled(optimized);
+					helper.pullLever(lever);
+				} finally {
+					RailLogic.setOptimizationEnabled(previous);
+				}
+				for (BlockPos rail : rails) helper.assertBlockProperty(rail, PoweredRailBlock.POWERED, on);
+			}).thenIdle(2).thenExecute(() -> {
+				helper.assertTrue(helper.getBlockState(upperPiston).getValue(PistonBaseBlock.EXTENDED)
+						&& !helper.getBlockState(lowerPiston).getValue(PistonBaseBlock.EXTENDED),
+						Component.literal("Expected higher piston: " + uphill + ", source=" + center + ", optimized=" + optimized + ", on=" + on));
+			});
+		}
+	}
+
 	public static void bitmapPlansMatchHashAndSurviveReuse(GameTestHelper helper) {
 		try {
 			Class<?> type = RailNotificationBatch.class;
@@ -50,6 +114,7 @@ public final class RailNotificationBatchTestCases {
 								BlockState[] targets = new BlockState[positions.length];
 								for (int index = 0; index < positions.length; ++index) {
 									int distance = index <= first ? -index : index - first;
+									if (!eastWest) distance = -distance;
 									int up = height(distance, geometry);
 									positions[index] = new BlockPos(eastWest ? 15 + distance : 15, -56 + up, eastWest ? 15 : 15 + distance);
 									RailShape railShape = height(distance + 1, geometry) > up ? (eastWest ? RailShape.ASCENDING_EAST : RailShape.ASCENDING_SOUTH)
@@ -232,16 +297,21 @@ public final class RailNotificationBatchTestCases {
 			boolean slope = false;
 			for (BlockState state : states) slope |= state.getValue(PoweredRailBlock.SHAPE).isSlope();
 			boolean endpoint = !slope && first == 0 && second > 0;
+			int westOrNorth = eastWest ? 1 : first + 1;
+			int eastOrSouth = eastWest ? first + 1 : 1;
+			boolean positiveFirst = first > 0 && second > 0 && positions[eastOrSouth].getY() > positions[westOrNorth].getY();
 			if (eastWest) {
+				if (positiveFirst) for (int index = first + second; index > first; --index) rail(index);
 				for (int index = first; index > 0; --index) rail(index);
 				if (endpoint) single(positions[0].west());
-				for (int index = first + second; index > first; --index) rail(index);
+				if (!positiveFirst) for (int index = first + second; index > first; --index) rail(index);
 				neighbors(positions[0], endpoint ? Direction.WEST : null);
 			} else {
 				neighbors(positions[0], endpoint ? Direction.SOUTH : null);
+				if (positiveFirst) branch(1, first);
 				branch(first + 1, first + second);
 				if (endpoint) single(positions[0].south());
-				branch(1, first);
+				if (!positiveFirst) branch(1, first);
 			}
 			shape(0);
 			support(0);
