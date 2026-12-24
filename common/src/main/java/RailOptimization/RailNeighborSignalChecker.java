@@ -24,7 +24,6 @@ final class RailNeighborSignalChecker {
 
 	static boolean hasNeighborSignalFast(Level level, BlockPos pos, MutableBlockPos scratchPos, LevelChunk chunk, int chunkX, int chunkZ,
 			@Nullable Direction travel) {
-		// The five-direction table excludes the opposite of travel, where the previous rail sits.
 		Direction[] directions = travel == null ? SGN_DIR : DIRECT_SGN_DIR[travel.ordinal()];
 		int x = pos.getX();
 		int y = pos.getY();

@@ -130,7 +130,6 @@ public class RailOptimizationBudClockGameTest extends RailOptimizationGameTestSu
 				})
 				.thenIdle(2)
 				.thenExecute(() -> {
-					// A dropper tick already scheduled before locking can still dispense after 2 gt.
 					lockedItemCounts[0] = dropperItemCount(helper, mirrorCopy(dropper));
 					lockedItemCounts[1] = dropperItemCount(helper, dropper);
 					assertMatchingItemCounts(helper, lockedItemCounts[0], lockedItemCounts[1], "second lock settled");
