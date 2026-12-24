@@ -169,6 +169,7 @@ public final class RailNotificationBatch implements CollectingNeighborUpdater.Ne
 			int x = BlockPos.getX(position);
 			int y = BlockPos.getY(position);
 			int z = BlockPos.getZ(position);
+			int nx, ny, nz;
 			boolean finished;
 			if (task == PP) {
 				int index = shapeIndex;
@@ -176,15 +177,17 @@ public final class RailNotificationBatch implements CollectingNeighborUpdater.Ne
 				BlockState previous;
 				do {
 					direction = SHAPE_ORDER[index++];
-					probe.set(x + direction.getStepX(), y + direction.getStepY(), z + direction.getStepZ());
-					previous = neighborState(level, probe);
+					nx = x + direction.getStepX();
+					ny = y + direction.getStepY();
+					nz = z + direction.getStepZ();
+					previous = neighborState(level, nx, ny, nz);
 					skipped = (((RailStateAccess) (Object) previous).railoptimization$neighborFlags() & RailNeighborPolicy.SKIP_PP) != 0;
 				} while (skipped && index < SHAPE_ORDER.length);
 				finished = index == SHAPE_ORDER.length;
 				shapeIndex = finished ? 0 : index;
 				if (!skipped) {
 					if (origin == null) origin = new BlockPos(x, y, z);
-					dispatchShape(level, previous, direction.getOpposite(), probe.immutable(), origin, shapes[current]);
+					dispatchShape(level, previous, direction.getOpposite(), new BlockPos(nx, ny, nz), origin, shapes[current]);
 				}
 				if (finished) origin = null;
 			} else {
@@ -193,14 +196,16 @@ public final class RailNotificationBatch implements CollectingNeighborUpdater.Ne
 				do {
 					Direction direction = NeighborUpdater.UPDATE_ORDER[Integer.numberOfTrailingZeros(mask)];
 					mask &= mask - 1;
-					probe.set(x + direction.getStepX(), y + direction.getStepY(), z + direction.getStepZ());
-					state = neighborState(level, probe);
+					nx = x + direction.getStepX();
+					ny = y + direction.getStepY();
+					nz = z + direction.getStepZ();
+					state = neighborState(level, nx, ny, nz);
 					skipped = (((RailStateAccess) (Object) state).railoptimization$neighborFlags() & RailNeighborPolicy.SKIP_NC) != 0;
 				} while (skipped && mask != 0);
 				finished = mask == 0;
 				if (!skipped) {
 					if (!finished) tasks[current] = (byte) mask;
-					NeighborUpdater.executeUpdate(level, state, probe.immutable(), source, null, false);
+					NeighborUpdater.executeUpdate(level, state, new BlockPos(nx, ny, nz), source, null, false);
 				}
 			}
 			if (finished && ++current == size) {
@@ -212,37 +217,37 @@ public final class RailNotificationBatch implements CollectingNeighborUpdater.Ne
 	}
 
 	@SuppressWarnings("null")
-	BlockState neighborState(Level level, BlockPos pos) {
-		int x = pos.getX();
-		int y = pos.getY();
-		int z = pos.getZ();
+	BlockState neighborState(Level level, int x, int y, int z) {
 		int chunkX = x >> 4;
 		int chunkZ = z >> 4;
 		int sectionY = y >> 4;
 		LevelChunkSection section = readSection;
 		if (section == null || chunkX != readChunkX || chunkZ != readChunkZ || sectionY != readSectionY) {
-			section = switchSection(level, pos, chunkX, chunkZ, sectionY);
+			section = switchSection(level, x, y, z);
 			if (section == null) return Blocks.VOID_AIR.defaultBlockState();
 		}
 		return section.hasOnlyAir() ? Blocks.AIR.defaultBlockState() : section.getBlockState(x & 15, y & 15, z & 15);
 	}
 
 	@SuppressWarnings("null")
-	private @Nullable LevelChunkSection switchSection(Level level, BlockPos pos, int chunkX, int chunkZ, int sectionY) {
+	private @Nullable LevelChunkSection switchSection(Level level, int x, int y, int z) {
+		int chunkX = x >> 4;
+		int chunkZ = z >> 4;
+		int sectionY = y >> 4;
 		LevelChunk chunk = readChunk;
 		LevelChunkSection section;
 		if (chunk == null || chunkX != readChunkX || chunkZ != readChunkZ) {
-			if (!level.isInValidBounds(pos)) return null;
+			if (!level.isInValidBounds(probe.set(x, y, z))) return null;
 			readChunk = chunk = level.getChunk(chunkX, chunkZ);
 			readChunkX = chunkX;
 			readChunkZ = chunkZ;
 			previousSection = null;
-			section = chunk.getSection(chunk.getSectionIndex(pos.getY()));
+			section = chunk.getSection(chunk.getSectionIndex(y));
 		} else {
 			section = previousSection;
 			if (section == null || sectionY != previousSectionY) {
-				if (!level.isInsideBuildHeight(pos.getY())) return null;
-				section = chunk.getSection(chunk.getSectionIndex(pos.getY()));
+				if (!level.isInsideBuildHeight(y)) return null;
+				section = chunk.getSection(chunk.getSectionIndex(y));
 			}
 			previousSection = readSection;
 			previousSectionY = readSectionY;
