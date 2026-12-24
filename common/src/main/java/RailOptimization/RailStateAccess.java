@@ -7,5 +7,7 @@ public interface RailStateAccess {
 
 	int railoptimization$getRailData();
 
-	boolean railoptimization$skipRailNC();
+	byte railoptimization$neighborFlags();
+
+	void railoptimization$setNeighborFlags(byte flags);
 }

@@ -1,6 +1,5 @@
 package RailOptimization.mixin;
 
-import RailOptimization.RailNeighborPolicy;
 import RailOptimization.RailStateAccess;
 import net.minecraft.world.level.block.PoweredRailBlock;
 import net.minecraft.world.level.block.state.BlockState;
@@ -13,11 +12,16 @@ public abstract class BlockStateMixin implements RailStateAccess {
 	@Unique
 	private byte railoptimization$railData;
 	@Unique
-	private final boolean railoptimization$skipRailNC = RailNeighborPolicy.skip(((BlockState) (Object) this).getBlock());
+	private byte railoptimization$neighborFlags;
 
 	@Override
-	public boolean railoptimization$skipRailNC() {
-		return railoptimization$skipRailNC;
+	public byte railoptimization$neighborFlags() {
+		return railoptimization$neighborFlags;
+	}
+
+	@Override
+	public void railoptimization$setNeighborFlags(byte flags) {
+		railoptimization$neighborFlags = flags;
 	}
 
 	@Override

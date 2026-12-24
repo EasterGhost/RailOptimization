@@ -23,7 +23,6 @@ import org.jspecify.annotations.NonNull;
 import org.jspecify.annotations.Nullable;
 
 public final class RailNotificationBatch implements CollectingNeighborUpdater.NeighborUpdates {
-	// Only ordinary NC tasks use a nonnegative six-direction mask.
 	private static final byte PP = -1;
 	private static final byte SINGLE_NC = -2;
 	private static final Direction[] SHAPE_ORDER = { Direction.WEST, Direction.EAST, Direction.NORTH, Direction.SOUTH, Direction.DOWN, Direction.UP };
@@ -58,7 +57,6 @@ public final class RailNotificationBatch implements CollectingNeighborUpdater.Ne
 		positions = new long[capacity];
 		shapes = new BlockState[capacity];
 		tasks = new byte[capacity];
-		// Cover the contiguous rail columns plus one target beyond each end.
 		seen = new byte[Integer.highestOneBit(railCount + 1) << 1];
 		columnMask = seen.length - 1;
 	}
@@ -136,7 +134,6 @@ public final class RailNotificationBatch implements CollectingNeighborUpdater.Ne
 		++cost;
 		int column = column(position);
 		int y = (int) position & 7;
-		// Out-of-plane neighbors have a unique source. In-plane targets span at most Y +/- 2 per column.
 		int mask = eastWest ? NORTH | SOUTH : WEST | EAST;
 		int negative = eastWest ? WEST : NORTH;
 		int positive = eastWest ? EAST : SOUTH;
@@ -186,9 +183,15 @@ public final class RailNotificationBatch implements CollectingNeighborUpdater.Ne
 			if (task == PP) {
 				if (origin == null)
 					origin = BlockPos.of(positions[current]);
-				Direction direction = SHAPE_ORDER[directionIndex++];
-				BlockState previous = neighborState(level, probe.setWithOffset(origin, direction));
-				skipped = previous == Blocks.AIR.defaultBlockState();
+				int index = directionIndex;
+				Direction direction;
+				BlockState previous;
+				do {
+					direction = SHAPE_ORDER[index++];
+					previous = neighborState(level, probe.setWithOffset(origin, direction));
+					skipped = (((RailStateAccess) (Object) previous).railoptimization$neighborFlags() & RailNeighborPolicy.SKIP_PP) != 0;
+				} while (skipped && index < SHAPE_ORDER.length);
+				directionIndex = index;
 				if (!skipped)
 					dispatchShape(level, previous, direction.getOpposite(), probe.immutable(), origin, shapes[current]);
 			} else {
@@ -208,11 +211,10 @@ public final class RailNotificationBatch implements CollectingNeighborUpdater.Ne
 						probe.set(x + direction.getStepX(), y + direction.getStepY(), z + direction.getStepZ());
 					}
 					state = neighborState(level, probe);
-					skipped = ((RailStateAccess) (Object) state).railoptimization$skipRailNC();
+					skipped = (((RailStateAccess) (Object) state).railoptimization$neighborFlags() & RailNeighborPolicy.SKIP_NC) != 0;
 				} while (skipped && mask != 0);
 				directionIndex = mask == 0 ? NeighborUpdater.UPDATE_ORDER.length : 0;
 				if (!skipped) {
-					// Publish the resume point before a callback can enqueue nested work.
 					if (task != SINGLE_NC)
 						tasks[current] = (byte) mask;
 					NeighborUpdater.executeUpdate(level, state, probe.immutable(), source, null, false);
@@ -227,7 +229,6 @@ public final class RailNotificationBatch implements CollectingNeighborUpdater.Ne
 				release();
 				return false;
 			}
-			// Yield after every real callback so nested updates run before the next target.
 		} while (skipped);
 		return true;
 	}
@@ -256,7 +257,6 @@ public final class RailNotificationBatch implements CollectingNeighborUpdater.Ne
 		return section.hasOnlyAir() ? Blocks.AIR.defaultBlockState() : section.getBlockState(x & 15, y & 15, z & 15);
 	}
 
-	// NeighborUpdater.executeShapeUpdate with the live target already read and fixed UPDATE_CLIENTS flags.
 	private static void dispatchShape(Level level, BlockState previous, Direction from, BlockPos target, BlockPos origin, BlockState rail) {
 		try {
 			BlockState next = previous.updateShape(level, level, target, from, origin, rail, level.getRandom());
