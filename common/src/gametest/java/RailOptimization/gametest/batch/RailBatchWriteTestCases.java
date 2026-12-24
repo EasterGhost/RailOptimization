@@ -183,7 +183,7 @@ public final class RailBatchWriteTestCases {
 					helper.assertTrue(context.getBlockState(helper.getLevel(), rails[i]).getValue(PoweredRailBlock.POWERED) == powered,
 							Component.literal("Planning view lost a pending POWERED state"));
 				}
-				long epoch = ((LevelEpochAccess) helper.getLevel()).railoptimization$getBlockChangeEpoch().get();
+				long epoch = LevelEpochAccess.get(helper.getLevel());
 				RailBatchTestAccess.beginLaneWrite();
 				RailBatchWriteAudit.enabled = true;
 				try {
@@ -192,7 +192,7 @@ public final class RailBatchWriteTestCases {
 					RailBatchWriteAudit.enabled = false;
 					RailBatchTestAccess.endLaneWrite();
 				}
-				helper.assertTrue(((LevelEpochAccess) helper.getLevel()).railoptimization$getBlockChangeEpoch().get() == epoch,
+				helper.assertTrue(LevelEpochAccess.get(helper.getLevel()) == epoch,
 						Component.literal("Own batch writes must not invalidate their memo epoch"));
 				helper.assertTrue(RailBatchWriteAudit.clientUpdates - clientUpdatesBefore == expectedClientUpdates,
 						Component.literal("Batch client updates differ from Level.setBlock eligibility"));

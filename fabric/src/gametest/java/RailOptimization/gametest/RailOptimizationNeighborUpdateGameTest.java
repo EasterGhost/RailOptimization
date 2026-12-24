@@ -145,6 +145,30 @@ public class RailOptimizationNeighborUpdateGameTest extends RailOptimizationGame
 	}
 
 	@SuppressWarnings("null")
+	@GameTest(environment = "railoptimization-gametest:serial_113", maxTicks = 40, padding = 40)
+	public void sameTickTrapdoorPulseInvalidatesRailSupport(GameTestHelper helper) {
+		BlockPos rail = new BlockPos(3, RAIL_Y, 3);
+		placeTrapdoorSupportedRailPair(helper, rail);
+		for (BlockPos pos : new BlockPos[]{rail, mirrorCopy(rail)}) {
+			helper.setBlock(pos.north().below(), Blocks.SMOOTH_STONE);
+			helper.setBlock(pos.south(), Blocks.REDSTONE_BLOCK);
+			helper.setBlock(pos.north(), Blocks.LEVER.defaultBlockState()
+					.setValue(FaceAttachedHorizontalDirectionalBlock.FACE, AttachFace.FLOOR));
+		}
+		helper.startSequence().thenIdle(2).thenExecute(() -> {
+			assertTrapdoorRailPairPresent(helper, rail, true, false);
+			for (BlockPos pos : new BlockPos[]{rail, mirrorCopy(rail)}) {
+				helper.pullLever(pos.north());
+				helper.assertBlockProperty(pos.below(), TrapDoorBlock.OPEN, true);
+				helper.assertBlockProperty(pos, PoweredRailBlock.POWERED, true);
+				helper.pullLever(pos.north());
+				helper.assertBlockProperty(pos.below(), TrapDoorBlock.OPEN, false);
+			}
+			assertTrapdoorRailPairDropped(helper, rail);
+		}).thenSucceed();
+	}
+
+	@SuppressWarnings("null")
 	private static void placeTrapdoorSupportedRailPair(GameTestHelper helper, BlockPos rail) {
 		var trapdoorState = Blocks.OAK_TRAPDOOR.defaultBlockState()
 				.setValue(TrapDoorBlock.OPEN, false)

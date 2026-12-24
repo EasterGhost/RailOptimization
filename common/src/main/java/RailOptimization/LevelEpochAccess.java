@@ -1,7 +1,13 @@
 package RailOptimization;
 
-import java.util.concurrent.atomic.AtomicLong;
+import net.minecraft.world.level.Level;
 
 public interface LevelEpochAccess {
-	AtomicLong railoptimization$getBlockChangeEpoch();
+	long railoptimization$getBlockChangeEpoch();
+
+	void railoptimization$advanceBlockChangeEpoch();
+
+	static long get(Level level) {
+		return ((LevelEpochAccess) level).railoptimization$getBlockChangeEpoch();
+	}
 }
