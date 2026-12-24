@@ -2,6 +2,7 @@ package RailOptimization.mixin;
 
 import RailOptimization.RailNeighborBatchAccess;
 import RailOptimization.RailNotificationBatch;
+import java.util.ArrayDeque;
 import java.util.function.Consumer;
 import net.minecraft.core.BlockPos;
 import net.minecraft.world.level.redstone.CollectingNeighborUpdater;
@@ -13,6 +14,9 @@ import org.spongepowered.asm.mixin.Shadow;
 @Mixin(CollectingNeighborUpdater.class)
 public abstract class RailCollectingNeighborUpdaterMixin implements RailNeighborBatchAccess {
 	@Shadow
+	@Final
+	private ArrayDeque<CollectingNeighborUpdater.NeighborUpdates> stack;
+	@Shadow
 	private int count;
 	@Shadow
 	@Final
@@ -23,6 +27,11 @@ public abstract class RailCollectingNeighborUpdaterMixin implements RailNeighbor
 	@Shadow
 	private void addAndRun(BlockPos pos, CollectingNeighborUpdater.NeighborUpdates update) {
 		throw new AssertionError();
+	}
+
+	@Override
+	public @Nullable RailNotificationBatch railoptimization$currentBatch() {
+		return stack.peek() instanceof RailNotificationBatch batch ? batch : null;
 	}
 
 	@Override

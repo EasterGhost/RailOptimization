@@ -80,20 +80,20 @@ public class RailSupportCacheGameTest {
 			put(level, pos.below(), Blocks.STONE);
 			assertSupport(helper, pos, level, RailShape.EAST_WEST, false);
 			long before = epoch(level);
-			RailUpdateMemo.beginLaneWrite();
+			RailSupportCache.beginLaneWrite();
 			try {
-				RailUpdateMemo.beginLaneWrite();
+				RailSupportCache.beginLaneWrite();
 				try {
 					put(level, pos.below(), Blocks.AIR);
 					assertSupport(helper, pos, level, RailShape.EAST_WEST, true);
 				} finally {
-					RailUpdateMemo.endLaneWrite();
+					RailSupportCache.endLaneWrite();
 				}
 				put(level, pos.below(), Blocks.STONE);
 				assertSupport(helper, pos, level, RailShape.EAST_WEST, false);
 				put(level, pos.below(), Blocks.AIR);
 			} finally {
-				RailUpdateMemo.endLaneWrite();
+				RailSupportCache.endLaneWrite();
 			}
 			helper.assertValueEqual(before, epoch(level), "suppressed writes leave epoch unchanged");
 			assertSupport(helper, pos, level, RailShape.EAST_WEST, true);
@@ -134,18 +134,17 @@ public class RailSupportCacheGameTest {
 			assertSupport(helper, pos, level, RailShape.EAST_WEST, false);
 			Object cache = caches().get();
 			try {
-				// Recreate an old generation-one entry before the counter wraps back to one.
 				Arrays.fill((int[]) field(cache, "generations").get(cache), 1);
 				field(cache, "generation").setInt(cache, -1);
 			} catch (ReflectiveOperationException exception) {
 				throw new IllegalStateException("Cannot stage cache rollover", exception);
 			}
 			long before = epoch(level);
-			RailUpdateMemo.beginLaneWrite();
+			RailSupportCache.beginLaneWrite();
 			try {
 				put(level, pos.below(), Blocks.AIR);
 			} finally {
-				RailUpdateMemo.endLaneWrite();
+				RailSupportCache.endLaneWrite();
 			}
 			helper.assertValueEqual(before, epoch(level), "rollover must not rely on epoch invalidation");
 			assertSupport(helper, pos, level, RailShape.EAST_WEST, true);
@@ -186,7 +185,7 @@ public class RailSupportCacheGameTest {
 				helper.setBlock(RAIL, block.defaultBlockState().setValue(PoweredRailBlock.SHAPE, RailShape.EAST_WEST));
 				level.neighborChanged(pos, Blocks.STONE, null);
 				long before = epoch(level);
-				RailUpdateMemo.beginLaneWrite();
+				RailSupportCache.beginLaneWrite();
 				try {
 					put(level, pos.below(), Blocks.AIR);
 					level.neighborChanged(pos, Blocks.STONE, null);
@@ -194,7 +193,7 @@ public class RailSupportCacheGameTest {
 					helper.assertItemEntityPresent(block.asItem(), RAIL, 1.5);
 					helper.assertValueEqual(before, epoch(level), "support loss exercised suppressed epoch path");
 				} finally {
-					RailUpdateMemo.endLaneWrite();
+					RailSupportCache.endLaneWrite();
 				}
 			}
 		});

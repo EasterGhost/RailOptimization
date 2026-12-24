@@ -1,5 +1,6 @@
 package RailOptimization.gametest.batch;
 
+import RailOptimization.RailLogic;
 import RailOptimization.RailNeighborBatchAccess;
 import RailOptimization.RailNotificationBatch;
 import java.lang.reflect.Constructor;
@@ -13,17 +14,80 @@ import java.util.function.Consumer;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
 import net.minecraft.gametest.framework.GameTestHelper;
+import net.minecraft.gametest.framework.GameTestSequence;
 import net.minecraft.network.chat.Component;
 import net.minecraft.world.level.Level;
 import net.minecraft.world.level.block.Block;
 import net.minecraft.world.level.block.Blocks;
+import net.minecraft.world.level.block.FaceAttachedHorizontalDirectionalBlock;
+import net.minecraft.world.level.block.LeverBlock;
+import net.minecraft.world.level.block.ObserverBlock;
 import net.minecraft.world.level.block.PoweredRailBlock;
+import net.minecraft.world.level.block.piston.PistonBaseBlock;
 import net.minecraft.world.level.block.state.BlockState;
+import net.minecraft.world.level.block.state.properties.AttachFace;
 import net.minecraft.world.level.block.state.properties.RailShape;
 import net.minecraft.world.level.redstone.CollectingNeighborUpdater;
 import net.minecraft.world.level.redstone.NeighborUpdater;
 
 public final class RailNotificationBatchTestCases {
+	public static void uphillObserverWins(GameTestHelper helper, Consumer<BlockPos> markVanilla) {
+		GameTestSequence sequence = helper.startSequence();
+		int row = 0;
+		for (Direction uphill : Direction.Plane.HORIZONTAL) {
+			for (boolean flatSource : new boolean[]{false, true}) {
+				for (boolean optimized : new boolean[]{false, true}) {
+					BlockPos center = new BlockPos(8 + 10 * row, optimized ? 4 : 24, flatSource ? 18 : 8);
+					observerCompetition(helper, sequence, center, uphill, flatSource, optimized, markVanilla);
+				}
+			}
+			++row;
+		}
+		sequence.thenSucceed();
+	}
+
+	private static void observerCompetition(GameTestHelper helper, GameTestSequence sequence, BlockPos center,
+			Direction uphill, boolean flatSource, boolean optimized, Consumer<BlockPos> markVanilla) {
+		Direction side = uphill.getClockWise();
+		BlockPos low = center.relative(uphill.getOpposite()).below(flatSource ? 1 : 0);
+		BlockPos high = center.relative(uphill).above(flatSource ? 0 : 1);
+		var rails = List.of(low, center, high);
+		for (BlockPos rail : rails) {
+			if (!optimized) markVanilla.accept(helper.absolutePos(rail));
+			helper.setBlock(rail.below(), Blocks.STONE);
+		}
+		for (BlockPos rail : rails) helper.setBlock(rail, Blocks.POWERED_RAIL);
+		for (BlockPos rail : List.of(low, high)) {
+			helper.setBlock(rail.relative(side), Blocks.OBSERVER.defaultBlockState().setValue(ObserverBlock.FACING, side.getOpposite()));
+		}
+		BlockPos lowerPiston = low.relative(uphill).relative(side, 2);
+		BlockPos upperPiston = high.relative(side, 2);
+		helper.setBlock(low.relative(side, 2), Blocks.STONE);
+		helper.setBlock(lowerPiston, Blocks.PISTON.defaultBlockState().setValue(PistonBaseBlock.FACING, Direction.UP));
+		helper.setBlock(upperPiston, Blocks.PISTON.defaultBlockState().setValue(PistonBaseBlock.FACING, uphill.getOpposite()));
+		BlockPos lever = center.relative(side.getOpposite());
+		helper.setBlock(lever.below(), Blocks.GLASS);
+		helper.setBlock(lever, Blocks.LEVER.defaultBlockState().setValue(FaceAttachedHorizontalDirectionalBlock.FACE, AttachFace.FLOOR));
+		for (boolean on : new boolean[]{true, false}) {
+			sequence.thenIdle(5).thenExecute(() -> {
+				helper.assertBlockProperty(upperPiston, PistonBaseBlock.EXTENDED, false);
+				helper.assertBlockProperty(lowerPiston, PistonBaseBlock.EXTENDED, false);
+				boolean previous = RailLogic.isOptimizationEnabled();
+				try {
+					RailLogic.setOptimizationEnabled(optimized);
+					helper.pullLever(lever);
+				} finally {
+					RailLogic.setOptimizationEnabled(previous);
+				}
+				for (BlockPos rail : rails) helper.assertBlockProperty(rail, PoweredRailBlock.POWERED, on);
+			}).thenIdle(2).thenExecute(() -> {
+				helper.assertTrue(helper.getBlockState(upperPiston).getValue(PistonBaseBlock.EXTENDED)
+						&& !helper.getBlockState(lowerPiston).getValue(PistonBaseBlock.EXTENDED),
+						Component.literal("Expected higher piston: " + uphill + ", source=" + center + ", optimized=" + optimized + ", on=" + on));
+			});
+		}
+	}
+
 	public static void bitmapPlansMatchHashAndSurviveReuse(GameTestHelper helper) {
 		try {
 			Class<?> type = RailNotificationBatch.class;
@@ -32,9 +96,9 @@ public final class RailNotificationBatchTestCases {
 			changesConstructor.setAccessible(true);
 			Constructor<?> constructor = type.getDeclaredConstructor(int.class);
 			constructor.setAccessible(true);
-			Method add = method(changesType, "add", BlockPos.class, BlockState.class, BlockState.class);
-			Method plan = method(type, "plan", Level.class, int.class, int.class, changesType);
-			Method prepare = method(type, "prepareColumns", RailShape.class, changesType);
+			Method add = method(changesType, "queue", BlockPos.class, BlockState.class, boolean.class);
+			Method plan = method(type, "plan", Level.class, int.class, changesType);
+			Method prepare = method(type, "prepareColumns", RailShape.class);
 			Object indexed = constructor.newInstance(129);
 			int cases = 0;
 			for (boolean eastWest : new boolean[] { true, false }) {
@@ -50,6 +114,7 @@ public final class RailNotificationBatchTestCases {
 								BlockState[] targets = new BlockState[positions.length];
 								for (int index = 0; index < positions.length; ++index) {
 									int distance = index <= first ? -index : index - first;
+									if (!eastWest) distance = -distance;
 									int up = height(distance, geometry);
 									positions[index] = new BlockPos(eastWest ? 15 + distance : 15, -56 + up, eastWest ? 15 : 15 + distance);
 									RailShape railShape = height(distance + 1, geometry) > up ? (eastWest ? RailShape.ASCENDING_EAST : RailShape.ASCENDING_SOUTH)
@@ -57,26 +122,24 @@ public final class RailNotificationBatchTestCases {
 									states[index] = (activator ? Blocks.ACTIVATOR_RAIL : Blocks.POWERED_RAIL).defaultBlockState()
 											.setValue(PoweredRailBlock.SHAPE, railShape).setValue(PoweredRailBlock.POWERED, (geometry & 1) != 0);
 									targets[index] = states[index].cycle(PoweredRailBlock.POWERED);
-									add.invoke(changes, positions[index], states[index], targets[index]);
+									add.invoke(changes, positions[index], states[index], targets[index].getValue(PoweredRailBlock.POWERED));
 								}
 								ReferencePlan reference = new ReferencePlan(eastWest, first, limit, positions, states, targets);
 								field(type, "size").setInt(indexed, 0);
 								field(type, "cost").setInt(indexed, 0);
-								prepare.invoke(indexed, shape, changes);
-								plan.invoke(indexed, helper.getLevel(), first, limit, changes);
+								prepare.invoke(indexed, shape);
+								plan.invoke(indexed, helper.getLevel(), first + 1, changes);
 								int size = reference.notifications.size();
 								helper.assertTrue(size == field(type, "size").getInt(indexed) && reference.cost == field(type, "cost").getInt(indexed),
 										Component.literal("Planner size/cost mismatch"));
 								helper.assertTrue(field(type, "source").get(indexed) == states[0].getBlock(), Component.literal("Wrong batch notification source"));
 								long[] actualPositions = (long[]) field(type, "positions").get(indexed);
-								byte[] actualKinds = (byte[]) field(type, "kinds").get(indexed);
+								byte[] tasks = (byte[]) field(type, "tasks").get(indexed);
 								BlockState[] actualShapes = (BlockState[]) field(type, "shapes").get(indexed);
-								byte[] actualMasks = (byte[]) field(type, "directionMasks").get(indexed);
 								for (int index = 0; index < size; ++index) {
 									Notification expected = reference.notifications.get(index);
-									helper.assertTrue(actualPositions[index] == expected.position && actualKinds[index] == expected.kind
-											&& (expected.kind != 1 || actualShapes[index] == expected.shape)
-											&& (expected.kind != 0 || actualMasks[index] == expected.mask),
+									helper.assertTrue(actualPositions[index] == expected.position && tasks[index] == expected.task
+											&& (expected.shape == null || actualShapes[index] == expected.shape),
 											Component.literal("Planner sequence differs at " + index));
 								}
 								++cases;
@@ -135,7 +198,8 @@ public final class RailNotificationBatchTestCases {
 				for (RailNotificationBatch batch : batches) {
 					helper.assertTrue(field(RailNotificationBatch.class, "origin").get(batch) == null
 							&& field(RailNotificationBatch.class, "readChunk").get(batch) == null
-							&& field(RailNotificationBatch.class, "readSection").get(batch) == null,
+							&& field(RailNotificationBatch.class, "readSection").get(batch) == null
+							&& field(RailNotificationBatch.class, "previousSection").get(batch) == null,
 							Component.literal("Completed batch retained dispatch position or chunk"));
 				}
 			}
@@ -169,8 +233,14 @@ public final class RailNotificationBatchTestCases {
 					BlockState expected = level.getChunkAt(probe).getBlockState(probe);
 					helper.assertTrue(read.invoke(batch, level, probe) == expected, Component.literal("NC read differs after section/chunk transition"));
 				}
-				BlockState expected = level.getChunkAt(pos).getBlockState(pos);
-				helper.assertTrue(read.invoke(batch, level, pos) == expected, Component.literal("NC read retained a stale section or state"));
+				helper.assertTrue(read.invoke(batch, level, pos) == state, Component.literal("NC read retained a stale section or state"));
+				read.invoke(batch, level, pos.above());
+				BlockState replacement = state.isAir() ? Blocks.GLASS.defaultBlockState() : Blocks.AIR.defaultBlockState();
+				level.setBlock(pos, replacement, Block.UPDATE_SKIP_ALL_SIDEEFFECTS);
+				helper.assertTrue(read.invoke(batch, level, pos) == replacement, Component.literal("Returning to the previous section retained stale state"));
+				read.invoke(batch, level, pos.above());
+				read.invoke(batch, level, pos.east().above());
+				helper.assertTrue(read.invoke(batch, level, pos.east()) == state, Component.literal("Reused the previous chunk's section"));
 			}
 		} finally {
 			for (int index = 0; index < probes.length; ++index) {
@@ -187,14 +257,14 @@ public final class RailNotificationBatchTestCases {
 			changesConstructor.setAccessible(true);
 			Object changes = changesConstructor.newInstance(1);
 			BlockState previous = Blocks.POWERED_RAIL.defaultBlockState();
-			method(changesType, "add", BlockPos.class, BlockState.class, BlockState.class)
-					.invoke(changes, pos, previous, previous.setValue(PoweredRailBlock.POWERED, true));
+			method(changesType, "queue", BlockPos.class, BlockState.class, boolean.class)
+					.invoke(changes, pos, previous, true);
 			Constructor<RailNotificationBatch> constructor = RailNotificationBatch.class.getDeclaredConstructor(int.class);
 			constructor.setAccessible(true);
 			RailNotificationBatch batch = constructor.newInstance(1);
-			method(RailNotificationBatch.class, "prepareColumns", RailShape.class, changesType).invoke(batch, RailShape.NORTH_SOUTH, changes);
-			method(RailNotificationBatch.class, "plan", Level.class, int.class, int.class, changesType)
-					.invoke(batch, level, 0, 0, changes);
+			method(RailNotificationBatch.class, "prepareColumns", RailShape.class).invoke(batch, RailShape.NORTH_SOUTH);
+			method(RailNotificationBatch.class, "plan", Level.class, int.class, changesType)
+					.invoke(batch, level, 1, changes);
 			return batch;
 		} catch (ReflectiveOperationException failure) {
 			throw new IllegalStateException(failure);
@@ -215,7 +285,7 @@ public final class RailNotificationBatchTestCases {
 		};
 	}
 
-	private record Notification(long position, byte kind, BlockState shape, byte mask) {
+	private record Notification(long position, byte task, BlockState shape) {
 	}
 
 	private static final class ReferencePlan {
@@ -233,16 +303,21 @@ public final class RailNotificationBatchTestCases {
 			boolean slope = false;
 			for (BlockState state : states) slope |= state.getValue(PoweredRailBlock.SHAPE).isSlope();
 			boolean endpoint = !slope && first == 0 && second > 0;
+			int westOrNorth = eastWest ? 1 : first + 1;
+			int eastOrSouth = eastWest ? first + 1 : 1;
+			boolean positiveFirst = first > 0 && second > 0 && positions[eastOrSouth].getY() > positions[westOrNorth].getY();
 			if (eastWest) {
+				if (positiveFirst) for (int index = first + second; index > first; --index) rail(index);
 				for (int index = first; index > 0; --index) rail(index);
-				if (endpoint) single(positions[0].west());
-				for (int index = first + second; index > first; --index) rail(index);
+				if (endpoint) single(Direction.WEST);
+				if (!positiveFirst) for (int index = first + second; index > first; --index) rail(index);
 				neighbors(positions[0], endpoint ? Direction.WEST : null);
 			} else {
 				neighbors(positions[0], endpoint ? Direction.SOUTH : null);
+				if (positiveFirst) branch(1, first);
 				branch(first + 1, first + second);
-				if (endpoint) single(positions[0].south());
-				branch(1, first);
+				if (endpoint) single(Direction.SOUTH);
+				if (!positiveFirst) branch(1, first);
 			}
 			shape(0);
 			support(0);
@@ -275,18 +350,21 @@ public final class RailNotificationBatchTestCases {
 				Direction direction = NeighborUpdater.UPDATE_ORDER[index];
 				if (direction != skipped && seen.add(pos.relative(direction).asLong())) mask |= 1 << index;
 			}
-			if (mask != 0) notifications.add(new Notification(pos.asLong(), (byte) 0, null, (byte) mask));
+			if (mask != 0) notifications.add(new Notification(pos.asLong(), (byte) mask, null));
 		}
 
 		private void shape(int index) {
 			BlockPos pos = positions[index];
-			notifications.add(new Notification(pos.asLong(), (byte) 1, targets[index], (byte) 0));
+			notifications.add(new Notification(pos.asLong(), (byte) -1, targets[index]));
 			cost += 6;
 		}
 
-		private void single(BlockPos pos) {
+		private void single(Direction direction) {
 			++cost;
-			if (seen.add(pos.asLong())) notifications.add(new Notification(pos.asLong(), (byte) 2, null, (byte) 0));
+			if (seen.add(positions[0].relative(direction).asLong())) {
+				int index = List.of(NeighborUpdater.UPDATE_ORDER).indexOf(direction);
+				notifications.add(new Notification(positions[0].asLong(), (byte) (1 << index), null));
+			}
 		}
 	}
 

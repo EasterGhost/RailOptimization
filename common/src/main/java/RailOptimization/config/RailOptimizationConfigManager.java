@@ -15,7 +15,7 @@ import java.util.concurrent.CompletionException;
 import java.util.concurrent.ExecutionException;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
-import java.util.concurrent.atomic.AtomicLong;
+import java.util.function.UnaryOperator;
 
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -35,7 +35,6 @@ public final class RailOptimizationConfigManager {
 	private static final Logger LOGGER = LoggerFactory.getLogger("RailOptimization");
 	private static final Gson GSON = new GsonBuilder().setPrettyPrinting().disableHtmlEscaping().create();
 	private static final Object STATE_LOCK = new Object();
-	private static final AtomicLong REVISION = new AtomicLong();
 	private static final ExecutorService IO_EXECUTOR = Executors.newSingleThreadExecutor(task -> {
 		Thread thread = new Thread(task, "RailOptimization Config I/O");
 		thread.setDaemon(true);
@@ -43,6 +42,7 @@ public final class RailOptimizationConfigManager {
 	});
 
 	private static volatile RailOptimizationConfig currentConfig = RailOptimizationConfig.defaults();
+	private static volatile long revision;
 	private static volatile Path configPath;
 
 	private RailOptimizationConfigManager() {
@@ -67,7 +67,6 @@ public final class RailOptimizationConfigManager {
 
 		synchronized (STATE_LOCK) {
 			applyConfig(config);
-			REVISION.incrementAndGet();
 		}
 
 		if (!configExists) {
@@ -76,26 +75,32 @@ public final class RailOptimizationConfigManager {
 	}
 
 	public static CompletableFuture<Void> setEnabled(boolean enabled) {
-		synchronized (STATE_LOCK) {
-			RailOptimizationConfig config = new RailOptimizationConfig(enabled, currentConfig.powerLimit());
-			applyConfig(config);
-			REVISION.incrementAndGet();
-			return saveAsync(config);
-		}
+		return update(c -> new RailOptimizationConfig(enabled, c.powerLimit(), c.skipNC(), c.skipPP()));
 	}
 
 	public static CompletableFuture<Void> setPowerLimit(int powerLimit) {
+		return update(c -> new RailOptimizationConfig(c.enabled(), powerLimit, c.skipNC(), c.skipPP()));
+	}
+
+	public static CompletableFuture<Void> setSkipNC(boolean skipNC) {
+		return update(c -> new RailOptimizationConfig(c.enabled(), c.powerLimit(), skipNC, c.skipPP()));
+	}
+
+	public static CompletableFuture<Void> setSkipPP(boolean skipPP) {
+		return update(c -> new RailOptimizationConfig(c.enabled(), c.powerLimit(), c.skipNC(), skipPP));
+	}
+
+	private static CompletableFuture<Void> update(UnaryOperator<RailOptimizationConfig> change) {
 		synchronized (STATE_LOCK) {
-			RailOptimizationConfig config = new RailOptimizationConfig(currentConfig.enabled(), powerLimit);
+			RailOptimizationConfig config = change.apply(currentConfig);
 			applyConfig(config);
-			REVISION.incrementAndGet();
 			return saveAsync(config);
 		}
 	}
 
 	@SuppressWarnings("null")
 	public static CompletableFuture<ReloadResult> reloadAsync() {
-		long expectedRevision = REVISION.get();
+		long expectedRevision = revision;
 		return CompletableFuture.supplyAsync(() -> {
 			Path configPath = getConfigPath();
 			try {
@@ -115,11 +120,10 @@ public final class RailOptimizationConfigManager {
 
 	public static boolean applyReloaded(ReloadResult result) {
 		synchronized (STATE_LOCK) {
-			if (REVISION.get() != result.expectedRevision()) {
+			if (revision != result.expectedRevision()) {
 				return false;
 			}
 			applyConfig(result.config());
-			REVISION.incrementAndGet();
 			return true;
 		}
 	}
@@ -140,6 +144,7 @@ public final class RailOptimizationConfigManager {
 		currentConfig = config;
 		RailLogic.setRailPowerLimit(config.powerLimit());
 		RailLogic.setOptimizationEnabled(config.enabled());
+		++revision;
 	}
 
 	private static CompletableFuture<Void> saveAsync(RailOptimizationConfig config) {
@@ -167,7 +172,9 @@ public final class RailOptimizationConfigManager {
 			JsonObject object = root.getAsJsonObject();
 			boolean enabled = readBoolean(object, "enabled", RailOptimizationConfig.DEFAULT_ENABLED);
 			int powerLimit = readInteger(object, "powerLimit", RailOptimizationConfig.DEFAULT_POWER_LIMIT);
-			return new RailOptimizationConfig(enabled, powerLimit);
+			boolean skipNC = readBoolean(object, "skipNC", RailOptimizationConfig.DEFAULT_SKIP_NC);
+			boolean skipPP = readBoolean(object, "skipPP", RailOptimizationConfig.DEFAULT_SKIP_PP);
+			return new RailOptimizationConfig(enabled, powerLimit, skipNC, skipPP);
 		}
 	}
 
@@ -210,6 +217,8 @@ public final class RailOptimizationConfigManager {
 			JsonObject object = new JsonObject();
 			object.addProperty("enabled", config.enabled());
 			object.addProperty("powerLimit", config.powerLimit());
+			object.addProperty("skipNC", config.skipNC());
+			object.addProperty("skipPP", config.skipPP());
 			try (BufferedWriter writer = Files.newBufferedWriter(temporaryPath, StandardCharsets.UTF_8)) {
 				GSON.toJson(object, writer);
 				writer.write('\n');

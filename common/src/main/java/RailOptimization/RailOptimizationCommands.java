@@ -1,6 +1,8 @@
 package RailOptimization;
 
 import com.mojang.brigadier.CommandDispatcher;
+import com.mojang.brigadier.builder.LiteralArgumentBuilder;
+import java.util.function.Consumer;
 import net.minecraft.commands.arguments.IntegerArgument;
 import net.minecraft.commands.CommandSourceStack;
 import net.minecraft.commands.Commands;
@@ -29,9 +31,27 @@ public final class RailOptimizationCommands {
 						.requires(admin)
 						.then(Commands.argument("value", IntegerArgument.integer())
 								.executes(context -> setPowerLimit(context.getSource(), IntegerArgument.getInteger(context, "value")))))
+				.then(Commands.literal("experiment")
+						.requires(admin)
+						.executes(context -> sendStatus(context.getSource()))
+						.then(toggle("skipNC", RailOptimizationConfigManager::setSkipNC))
+						.then(toggle("skipPP", RailOptimizationConfigManager::setSkipPP)))
 				.then(Commands.literal("reload")
 						.requires(admin)
 						.executes(context -> reloadConfig(context.getSource()))));
+	}
+
+	private static LiteralArgumentBuilder<CommandSourceStack> toggle(String name, Consumer<Boolean> setter) {
+		return Commands.literal(name)
+				.executes(context -> sendStatus(context.getSource()))
+				.then(Commands.literal("on").executes(context -> {
+					setter.accept(true);
+					return sendStatus(context.getSource());
+				}))
+				.then(Commands.literal("off").executes(context -> {
+					setter.accept(false);
+					return sendStatus(context.getSource());
+				}));
 	}
 
 	private static int setEnabled(CommandSourceStack source, boolean enabled) {
@@ -69,7 +89,8 @@ public final class RailOptimizationCommands {
 	private static int sendStatus(CommandSourceStack source) {
 		source.sendSuccess(() -> {
 			var config = RailOptimizationConfigManager.current();
-			return Component.literal("RailOptimization is " + (config.enabled() ? "on" : "off") + "; powerLimit=" + config.powerLimit());
+			return Component.literal("RailOptimization is " + (config.enabled() ? "on" : "off") + "; powerLimit=" + config.powerLimit()
+					+ "; skipNC=" + (config.skipNC() ? "on" : "off") + "; skipPP=" + (config.skipPP() ? "on" : "off"));
 		}, false);
 		return 1;
 	}

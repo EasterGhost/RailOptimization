@@ -1,6 +1,9 @@
 package RailOptimization;
 
 import net.minecraft.core.BlockPos;
+import net.minecraft.world.level.block.Block;
+import net.minecraft.world.level.block.Blocks;
+import net.minecraft.world.level.block.PoweredRailBlock;
 import net.minecraft.world.level.block.state.BlockState;
 
 final class RailChangeList {
@@ -10,6 +13,7 @@ final class RailChangeList {
 	private final boolean[] ascending;
 	private int size;
 	private boolean hasSlope;
+	private boolean vanillaRails = true;
 
 	RailChangeList(int capacity) {
 		this.positions = new long[capacity];
@@ -18,10 +22,27 @@ final class RailChangeList {
 		this.ascending = new boolean[capacity];
 	}
 
-	void add(BlockPos pos, BlockState state, BlockState target) {
-		positions[size] = pos.asLong();
+	BlockState pendingState(BlockPos pos) {
+		if (size == 0) return null;
+		long position = pos.asLong();
+		for (int index = size - 1; index >= 0; --index) {
+			if (positions[index] == position) {
+				return targets[index];
+			}
+		}
+		return null;
+	}
+
+	void queue(BlockPos pos, BlockState state, boolean powered) {
+		queue(pos.asLong(), state, powered);
+	}
+
+	void queue(long position, BlockState state, boolean powered) {
+		positions[size] = position;
+		Block block = state.getBlock();
+		vanillaRails &= block == Blocks.POWERED_RAIL || block == Blocks.ACTIVATOR_RAIL;
 		states[size] = state;
-		targets[size] = target;
+		targets[size] = state.setValue(PoweredRailBlock.POWERED, powered);
 		boolean isAscending = RailPath.isAscending(state);
 		ascending[size] = isAscending;
 		hasSlope |= isAscending;
@@ -31,14 +52,28 @@ final class RailChangeList {
 	void reset() {
 		size = 0;
 		hasSlope = false;
+		vanillaRails = true;
 	}
 
 	int size() {
 		return size;
 	}
 
-	boolean hasSlope() {
-		return hasSlope;
+	boolean onlyVanillaRails() {
+		return vanillaRails;
+	}
+
+	boolean isFlatSourceAtFirstEnd(int split) {
+		return !hasSlope && split == 1 && size > 1;
+	}
+
+	boolean secondBranchFirst(int split, boolean eastWest) {
+		if (hasSlope && split > 1 && split < size) {
+			int firstY = BlockPos.getY(positions[1]);
+			int secondY = BlockPos.getY(positions[split]);
+			if (firstY != secondY) return secondY > firstY;
+		}
+		return !eastWest;
 	}
 
 	long[] positions() {

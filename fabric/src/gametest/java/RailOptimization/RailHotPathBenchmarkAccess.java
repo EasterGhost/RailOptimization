@@ -7,7 +7,6 @@ import net.minecraft.world.level.block.Block;
 import net.minecraft.world.level.block.Blocks;
 import net.minecraft.world.level.block.PoweredRailBlock;
 import net.minecraft.world.level.block.state.BlockState;
-import net.minecraft.world.level.block.state.properties.RailShape;
 import net.minecraft.world.level.chunk.LevelChunk;
 import net.minecraft.world.level.chunk.LevelChunkSection;
 
@@ -28,10 +27,6 @@ public final class RailHotPathBenchmarkAccess {
 
 	public static MemoProbe memoProbe(Level level, BlockPos pos, boolean powered) {
 		return new MemoProbe(level, pos.asLong(), powered);
-	}
-
-	public static SearchCacheProbe searchCacheProbe() {
-		return new SearchCacheProbe();
 	}
 
 	public static ContextResetProbe contextResetProbe() {
@@ -74,7 +69,7 @@ public final class RailHotPathBenchmarkAccess {
 
 	@SuppressWarnings("null")
 	public static void forcePoweredState(Level level, BlockPos[] positions, boolean powered) {
-		RailUpdateMemo.beginLaneWrite();
+		RailSupportCache.beginLaneWrite();
 		try {
 			for (BlockPos pos : positions) {
 				LevelChunk chunk = level.getChunkAt(pos);
@@ -82,7 +77,7 @@ public final class RailHotPathBenchmarkAccess {
 				chunk.setBlockState(pos, state.setValue(PoweredRailBlock.POWERED, powered), UPDATE_FORCE_PLACE);
 			}
 		} finally {
-			RailUpdateMemo.endLaneWrite();
+			RailSupportCache.endLaneWrite();
 		}
 	}
 
@@ -134,42 +129,6 @@ public final class RailHotPathBenchmarkAccess {
 		}
 	}
 
-	public static final class SearchCacheProbe {
-		private static final int ENTRY_COUNT = 32;
-		private final RailSearchCache cache = new RailSearchCache(DEFAULT_POWER_LIMIT);
-		private final long[] hits = new long[ENTRY_COUNT];
-		private final long[] misses = new long[ENTRY_COUNT];
-
-		private SearchCacheProbe() {
-			for (int index = 0; index < ENTRY_COUNT; index++) {
-				hits[index] = BlockPos.asLong(index, 64, index * 3);
-				misses[index] = BlockPos.asLong(index + 128, 65, index * 3 + 1);
-				cache.putDirectSignal(hits[index], cache.directSignalEntry(hits[index]), RailLogic.CHECKED_BLOCKED);
-			}
-		}
-
-		public long measureHit(int operations) {
-			return measure(operations, hits);
-		}
-
-		public long measureMiss(int operations) {
-			return measure(operations, misses);
-		}
-
-		private long measure(int operations, long[] positions) {
-			int result = 0;
-			long startNanos = System.nanoTime();
-			for (int operation = 0; operation < operations; operation++) {
-				result += cache.entryState(cache.directSignalEntry(positions[operation & (ENTRY_COUNT - 1)]));
-			}
-			long elapsedNanos = System.nanoTime() - startNanos;
-			int expected = positions == hits ? operations * RailLogic.CHECKED_BLOCKED : 0;
-			require(result == expected,
-					"search-cache fixture returned " + result + " instead of " + expected);
-			return elapsedNanos;
-		}
-	}
-
 	public static final class ContextResetProbe {
 		private final RailUpdateContext[] contexts = new RailUpdateContext[CONTEXT_POOL_SIZE];
 
@@ -185,8 +144,7 @@ public final class RailHotPathBenchmarkAccess {
 			while (remaining > 0) {
 				int count = Math.min(remaining, contexts.length);
 				for (int index = 0; index < count; index++) {
-					RailSearchCache cache = contexts[index].searchCache;
-					cache.putDirectSignal(index, cache.directSignalEntry(index), RailLogic.CHECKED_BLOCKED);
+					contexts[index].changeList.queue(BlockPos.ZERO, Blocks.POWERED_RAIL.defaultBlockState(), true);
 				}
 				long startNanos = System.nanoTime();
 				for (int index = 0; index < count; index++) {
@@ -195,8 +153,7 @@ public final class RailHotPathBenchmarkAccess {
 				elapsedNanos += System.nanoTime() - startNanos;
 				remaining -= count;
 			}
-			require(contexts[0].searchCache.entryState(contexts[0].searchCache.directSignalEntry(0))
-					== RailLogic.CHECKED_UNKNOWN, "context reset left a search-cache entry behind");
+			require(contexts[0].changeList.size() == 0, "context reset left a pending change");
 			return elapsedNanos;
 		}
 	}
@@ -260,7 +217,6 @@ public final class RailHotPathBenchmarkAccess {
 		private final BlockPos pos;
 		private final BlockState state;
 		private final PoweredRailBlock railBlock;
-		private final RailShape railShape;
 		private final int expectedRailCount;
 
 		@SuppressWarnings("null")
@@ -271,7 +227,6 @@ public final class RailHotPathBenchmarkAccess {
 			this.expectedRailCount = expectedRailCount;
 			state = level.getBlockState(pos);
 			railBlock = (PoweredRailBlock) state.getBlock();
-			railShape = RailPath.railShape(state);
 			require(RailPath.isPowered(state), "depower-stage source rail must start powered");
 			for (int index = 0; index < contexts.length; index++) {
 				contexts[index] = new RailUpdateContext(powerLimit);
@@ -302,68 +257,34 @@ public final class RailHotPathBenchmarkAccess {
 			return elapsedNanos;
 		}
 
-		public long measureStraightPlan(int operations, boolean forward) {
-			return measurePlan(operations, context -> RailSignalSearcher.countStraightRailsToDepower(
-					railBlock, level, pos, railShape, forward, context), expectedRailCount);
-		}
-
-		public long measureStraightRejection(int operations, boolean forward) {
-			return measurePlan(operations, context -> RailSignalSearcher.countStraightRailsToDepower(
-					railBlock, level, pos, railShape, forward, context), RailSignalSearcher.COMPLEX_PATH);
-		}
-
-		public long measureConnectedPlan(int operations, boolean forward) {
-			return measurePlan(operations, context -> {
-				int straightCount = RailSignalSearcher.countStraightRailsToDepower(
-						railBlock, level, pos, railShape, forward, context);
-				require(straightCount == RailSignalSearcher.COMPLEX_PATH,
-						"connected depower fixture unexpectedly used the straight path");
-				return RailSignalSearcher.countConnectedRailsToDepower(
-						railBlock, level, pos, state, forward, context);
-			}, expectedRailCount);
-		}
-
-		private long measurePlan(int operations, PlanMeasurement measurement, int expectedResult) {
+		public long measurePlan(int operations) {
 			int remaining = operations;
-			long resultSum = 0L;
-			long elapsedNanos = 0L;
+			long changes = 0;
+			long splits = 0;
+			long elapsedNanos = 0;
 			while (remaining > 0) {
 				int count = Math.min(remaining, contexts.length);
-				for (int index = 0; index < count; index++) {
-					prepareDepowering(contexts[index]);
-				}
+				for (int index = 0; index < count; index++) contexts[index].reset();
 				long startNanos = System.nanoTime();
 				for (int index = 0; index < count; index++) {
-					resultSum += measurement.measure(contexts[index]);
+					RailUpdateContext context = contexts[index];
+					splits += RailDepowerPlanner.plan(railBlock, level, pos, state, context);
+					changes += context.changeList.size();
 				}
 				elapsedNanos += System.nanoTime() - startNanos;
 				remaining -= count;
 			}
-			require(resultSum == (long) expectedResult * operations,
-					"depower-stage planner returned an aggregate of " + resultSum
-							+ " instead of " + (long) expectedResult * operations);
+			require(splits == (long) (expectedRailCount + 1) * operations, "incorrect first branch length");
+			require(changes == (long) (2 * expectedRailCount + 1) * operations, "incorrect depower change count");
 			return elapsedNanos;
-		}
-
-		private void prepareDepowering(RailUpdateContext context) {
-			context.reset();
-			require(!shouldRemainPowered(context),
-					"depower-stage fixture unexpectedly remained powered");
-			context.beginDepowering();
 		}
 
 		private boolean shouldRemainPowered(RailUpdateContext context) {
 			return context.hasNeighborSignal(level, pos)
-					|| RailSignalSearcher.findPoweredRailSignalFaster(
-							railBlock, level, pos, state, true, 0, context)
-					|| RailSignalSearcher.findPoweredRailSignalFaster(
-							railBlock, level, pos, state, false, 0, context);
+					|| RailSignalSearcher.remainingPower(railBlock, level, pos, state, true, context) >= 0
+					|| RailSignalSearcher.remainingPower(railBlock, level, pos, state, false, context) >= 0;
 		}
 
-		@FunctionalInterface
-		private interface PlanMeasurement {
-			int measure(RailUpdateContext context);
-		}
 	}
 
 	public static final class NeighborSignalProbe {
@@ -419,12 +340,13 @@ public final class RailHotPathBenchmarkAccess {
 			this.expectedFound = expectedFound;
 			state = level.getBlockState(pos);
 			railBlock = (PoweredRailBlock) state.getBlock();
+			boolean ew = RailPath.RAIL_AXIS[RailPath.railShape(state).ordinal()] == RailPath.AXIS_EAST_WEST;
 			int stepIndex = (RailPath.railShape(state).ordinal() << 1) | (forward ? 0 : 1);
 			for (int distance = 1; distance <= powerLimit; distance++) {
 				BlockPos expectedRail = pos.offset(
-						RailPath.STEP_X[stepIndex] * distance,
+						ew ? (forward ? -distance : distance) : 0,
 						RailPath.STEP_Y[stepIndex] * distance,
-						RailPath.STEP_Z[stepIndex] * distance);
+						ew ? 0 : (forward ? distance : -distance));
 				BlockState expectedState = level.getBlockState(expectedRail);
 				require(expectedState.is(railBlock) && RailPath.isPowered(expectedState),
 						"cold-search fixture does not contain a powered rail at step " + distance);
@@ -445,8 +367,7 @@ public final class RailHotPathBenchmarkAccess {
 				}
 				long startNanos = System.nanoTime();
 				for (int index = 0; index < count; index++) {
-					if (RailSignalSearcher.findPoweredRailSignalFaster(
-							railBlock, level, pos, state, forward, 0, contexts[index])) {
+					if (RailSignalSearcher.remainingPower(railBlock, level, pos, state, forward, contexts[index]) >= 0) {
 						found++;
 					}
 				}
@@ -531,7 +452,7 @@ public final class RailHotPathBenchmarkAccess {
 
 		public long measureChunkStateWrite(int operations) {
 			prepareUnpowered();
-			RailUpdateMemo.beginLaneWrite();
+			RailSupportCache.beginLaneWrite();
 			try {
 				long startNanos = System.nanoTime();
 				int changes = runAlternating(operations, true);
@@ -540,13 +461,13 @@ public final class RailHotPathBenchmarkAccess {
 						"LevelChunk fixture changed " + changes + " of " + operations + " rail states");
 				return elapsedNanos;
 			} finally {
-				RailUpdateMemo.endLaneWrite();
+				RailSupportCache.endLaneWrite();
 			}
 		}
 
 		public long measureLevelSetBlock(int operations) {
 			prepareUnpowered();
-			RailUpdateMemo.beginLaneWrite();
+			RailSupportCache.beginLaneWrite();
 			try {
 				long startNanos = System.nanoTime();
 				int changes = runAlternating(operations, false);
@@ -555,7 +476,7 @@ public final class RailHotPathBenchmarkAccess {
 						"Level fixture changed " + changes + " of " + operations + " rail states");
 				return elapsedNanos;
 			} finally {
-				RailUpdateMemo.endLaneWrite();
+				RailSupportCache.endLaneWrite();
 			}
 		}
 
@@ -609,14 +530,14 @@ public final class RailHotPathBenchmarkAccess {
 
 		@SuppressWarnings("null")
 		private void prepareUnpowered() {
-			RailUpdateMemo.beginLaneWrite();
+			RailSupportCache.beginLaneWrite();
 			try {
 				for (int index = 0; index < positions.length; index++) {
 					chunks[index].setBlockState(
 							positions[index], unpoweredStates[index], UPDATE_FORCE_PLACE);
 				}
 			} finally {
-				RailUpdateMemo.endLaneWrite();
+				RailSupportCache.endLaneWrite();
 			}
 		}
 	}

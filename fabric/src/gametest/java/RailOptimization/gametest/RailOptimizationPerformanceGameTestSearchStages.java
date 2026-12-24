@@ -55,30 +55,43 @@ public class RailOptimizationPerformanceGameTestSearchStages extends RailOptimiz
 				.thenSucceed();
 	}
 
-	@GameTest(environment = "railoptimization-gametest:serial_119", maxTicks = 200, padding = 40)
-	public void searchCacheHitCostIsMeasured(GameTestHelper helper) {
-		helper.startSequence()
-				.thenIdle(2)
-				.thenExecute(() -> {
-					var probe = RailHotPathBenchmarkAccess.searchCacheProbe();
-					RailBenchmarkRunner.measureAndReportIsolated(
-							helper, "RailSearchCache direct-signal hit", INITIAL_FAST_OPERATIONS,
-							probe::measureHit);
-				})
-				.thenSucceed();
+	@GameTest(environment = "railoptimization-gametest:serial_119", structure = "railoptimization-gametest:batch_line_empty", maxTicks = 400)
+	public void bridgeDefaultPoweredLine(GameTestHelper helper) {
+		measureBridge(helper, 8);
 	}
 
-	@GameTest(environment = "railoptimization-gametest:serial_120", maxTicks = 200, padding = 40)
-	public void searchCacheMissCostIsMeasured(GameTestHelper helper) {
-		helper.startSequence()
-				.thenIdle(2)
-				.thenExecute(() -> {
-					var probe = RailHotPathBenchmarkAccess.searchCacheProbe();
-					RailBenchmarkRunner.measureAndReportIsolated(
-							helper, "RailSearchCache empty-slot miss", INITIAL_FAST_OPERATIONS,
-							probe::measureMiss);
-				})
-				.thenSucceed();
+	@GameTest(environment = "railoptimization-gametest:serial_120", structure = "railoptimization-gametest:batch_line_empty", maxTicks = 400)
+	public void bridgeExtendedPoweredLine(GameTestHelper helper) {
+		measureBridge(helper, 64);
+	}
+
+	private static void measureBridge(GameTestHelper helper, int limit) {
+		BlockPos source = new BlockPos(4, 3, 4);
+		BlockPos gap = source.east();
+		BlockPos end = source.east(limit);
+		int previous = RailLogicTestAccess.currentPowerLimit();
+		RailLogic.setRailPowerLimit(limit);
+		try {
+			placeRailLine(helper, source, Direction.EAST, limit + 2, RailShape.EAST_WEST);
+			helper.setBlock(source.west(), Blocks.REDSTONE_BLOCK);
+			var rail = Blocks.POWERED_RAIL.defaultBlockState().setValue(PoweredRailBlock.SHAPE, RailShape.EAST_WEST);
+			RailBenchmarkRunner.measureAndReportIsolated(helper, "remove and replace first rail after supply, limit=" + limit, 256, operations -> {
+				long start = System.nanoTime();
+				for (int i = 0; i < operations; ++i) {
+					helper.setBlock(gap, Blocks.AIR);
+					helper.setBlock(gap, rail);
+				}
+				long elapsed = System.nanoTime() - start;
+				helper.assertBlockProperty(end, PoweredRailBlock.POWERED, true);
+				helper.assertBlockProperty(end.east(), PoweredRailBlock.POWERED, false);
+				return elapsed;
+			});
+			helper.setBlock(gap, Blocks.AIR);
+			helper.assertBlockProperty(end, PoweredRailBlock.POWERED, false);
+		} finally {
+			RailLogic.setRailPowerLimit(previous);
+		}
+		helper.succeed();
 	}
 
 	@GameTest(environment = "railoptimization-gametest:serial_121", maxTicks = 200, padding = 40)

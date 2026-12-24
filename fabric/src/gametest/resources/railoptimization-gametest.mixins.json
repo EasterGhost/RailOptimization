@@ -8,6 +8,7 @@
     "RailSupportCacheGameTestMixin",
     "RailLogicGameTestMixin",
     "NeighborUpdaterGameTestMixin",
+    "RailNotificationBatchGameTestMixin",
     "RailBatchWriterGameTestMixin",
     "RailBatchClientGameTestMixin"
   ],

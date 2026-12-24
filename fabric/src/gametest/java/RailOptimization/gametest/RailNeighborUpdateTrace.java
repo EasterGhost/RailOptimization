@@ -15,6 +15,18 @@ public final class RailNeighborUpdateTrace {
 	}
 
 	static List<Update> capture(Level level, BlockPos[] targets, BlockPos[] rails, Runnable input) {
+		return List.copyOf(trace(level, targets, rails, input).updates);
+	}
+
+	static Delivery captureDelivery(Level level, BlockPos target, BlockPos[] rails, Runnable input) {
+		Capture capture = trace(level, new BlockPos[] {target}, rails, input);
+		return new Delivery(!capture.updates.isEmpty(), capture.shapeDelivered);
+	}
+
+	record Delivery(boolean nc, boolean pp) {
+	}
+
+	private static Capture trace(Level level, BlockPos[] targets, BlockPos[] rails, Runnable input) {
 		if (active != null) {
 			throw new IllegalStateException("Nested neighbor trace capture");
 		}
@@ -22,10 +34,16 @@ public final class RailNeighborUpdateTrace {
 		active = capture;
 		try {
 			input.run();
-			return List.copyOf(capture.updates);
+			return capture;
 		} finally {
 			active = null;
 		}
+	}
+
+	public static void recordShape(Level level, BlockPos target) {
+		Capture capture = active;
+		if (capture != null && capture.level == level && capture.targets.length == 1 && capture.targets[0].equals(target))
+			capture.shapeDelivered = true;
 	}
 
 	@SuppressWarnings("null")
@@ -52,6 +70,7 @@ public final class RailNeighborUpdateTrace {
 		private final BlockPos[] targets;
 		private final BlockPos[] rails;
 		private final List<Update> updates = new ArrayList<>();
+		private boolean shapeDelivered;
 
 		private Capture(Level level, BlockPos[] targets, BlockPos[] rails) {
 			this.level = level;

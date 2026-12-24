@@ -19,37 +19,30 @@ final class RailUpdateNotifier {
 	private RailUpdateNotifier() {
 	}
 
-	static void updateRails(Level world, Block sourceBlock, RailShape sourceShape, int firstDirectionCount, int secondDirectionCount,
-			RailChangeList changedRails, MutableBlockPos scratchPos) {
-		if (RailNotificationBatch.tryNotify(world, sourceShape, firstDirectionCount, secondDirectionCount, changedRails)) {
-			return;
+	static void updateRails(Level world, int split, RailChangeList changes, MutableBlockPos scratchPos) {
+		BlockState source = changes.state(0);
+		RailShape shape = RailPath.railShape(source);
+		if (RailNotificationBatch.tryNotify(world, shape, split, changes)) return;
+
+		if (RailPath.RAIL_AXIS[shape.ordinal()] == RailPath.AXIS_EAST_WEST) {
+			updateEastWestRails(world, source.getBlock(), split, changes, scratchPos);
+		} else {
+			updateNorthSouthRails(world, source.getBlock(), split, changes, scratchPos);
 		}
-		boolean flatPath = !changedRails.hasSlope();
-		if (RailPath.RAIL_AXIS[sourceShape.ordinal()] == RailPath.AXIS_EAST_WEST) {
-			updateEastWestRails(world, sourceBlock, firstDirectionCount, secondDirectionCount, changedRails, flatPath, scratchPos);
-			return;
-		}
-		updateNorthSouthRails(world, sourceBlock, firstDirectionCount, secondDirectionCount, changedRails, flatPath, scratchPos);
 	}
 
 	@SuppressWarnings("null")
-	private static void updateEastWestRails(Level world, Block sourceBlock, int firstDirectionCount, int secondDirectionCount, RailChangeList changedRails,
-			boolean flatPath, MutableBlockPos scratchPos) {
-		int firstStart = 1;
-		int firstEnd = firstDirectionCount;
-		int secondStart = firstEnd + 1;
-		int secondEnd = firstEnd + secondDirectionCount;
-		boolean earlyWestEndpoint = flatPath && firstDirectionCount == 0 && secondDirectionCount > 0;
+	private static void updateEastWestRails(Level world, Block sourceBlock, int split, RailChangeList changedRails,
+			MutableBlockPos scratchPos) {
+		boolean earlyWestEndpoint = changedRails.isFlatSourceAtFirstEnd(split);
+		boolean eastFirst = changedRails.secondBranchFirst(split, true);
+		int end = changedRails.size();
 
-		for (int index = firstEnd; index >= firstStart; --index) {
-			notifyRail(world, sourceBlock, changedRails, index, scratchPos);
-		}
+		notifyEastWestBranch(world, sourceBlock, changedRails, eastFirst ? split : 1, eastFirst ? end : split, scratchPos);
 		if (earlyWestEndpoint) {
 			notifyWestEndpoint(world, sourceBlock, changedRails, scratchPos);
 		}
-		for (int index = secondEnd; index >= secondStart; --index) {
-			notifyRail(world, sourceBlock, changedRails, index, scratchPos);
-		}
+		notifyEastWestBranch(world, sourceBlock, changedRails, eastFirst ? 1 : split, eastFirst ? split : end, scratchPos);
 
 		if (earlyWestEndpoint) {
 			setPosition(scratchPos, changedRails.position(0), 0);
@@ -63,13 +56,9 @@ final class RailUpdateNotifier {
 	}
 
 	@SuppressWarnings("null")
-	private static void updateNorthSouthRails(Level world, Block sourceBlock, int firstDirectionCount, int secondDirectionCount, RailChangeList changedRails,
-			boolean flatPath, MutableBlockPos scratchPos) {
-		int firstStart = 1;
-		int firstEnd = firstDirectionCount;
-		int secondStart = firstEnd + 1;
-		int secondEnd = firstEnd + secondDirectionCount;
-		boolean deferredSouthEndpoint = flatPath && firstDirectionCount == 0 && secondDirectionCount > 0;
+	private static void updateNorthSouthRails(Level world, Block sourceBlock, int split, RailChangeList changedRails,
+			MutableBlockPos scratchPos) {
+		boolean deferredSouthEndpoint = changedRails.isFlatSourceAtFirstEnd(split);
 
 		Orientation mainOrientation = null;
 		if (deferredSouthEndpoint) {
@@ -80,11 +69,13 @@ final class RailUpdateNotifier {
 			notifyMain(world, sourceBlock, changedRails, 0, scratchPos);
 		}
 
-		notifyNorthSouthBranch(world, sourceBlock, changedRails, secondStart, secondEnd, scratchPos);
+		boolean northFirst = changedRails.secondBranchFirst(split, false);
+		int end = changedRails.size();
+		notifyNorthSouthBranch(world, sourceBlock, changedRails, northFirst ? split : 1, northFirst ? end : split, scratchPos);
 		if (deferredSouthEndpoint) {
 			notifyDeferredSouthEndpoint(world, sourceBlock, changedRails.position(0), mainOrientation, scratchPos);
 		}
-		notifyNorthSouthBranch(world, sourceBlock, changedRails, firstStart, firstEnd, scratchPos);
+		notifyNorthSouthBranch(world, sourceBlock, changedRails, northFirst ? 1 : split, northFirst ? split : end, scratchPos);
 
 		notifyShape(world, changedRails, 0, scratchPos);
 		notifySupport(world, sourceBlock, changedRails, 0, scratchPos);
@@ -100,20 +91,22 @@ final class RailUpdateNotifier {
 
 	private static void notifyNorthSouthBranch(Level world, Block sourceBlock, RailChangeList changedRails, int start, int end,
 			MutableBlockPos scratchPos) {
-		for (int index = start; index <= end; ++index) {
+		for (int index = start; index < end; ++index) {
 			notifyMain(world, sourceBlock, changedRails, index, scratchPos);
 		}
-		for (int index = end; index >= start; --index) {
+		for (int index = end - 1; index >= start; --index) {
 			notifyShape(world, changedRails, index, scratchPos);
 			notifySupport(world, sourceBlock, changedRails, index, scratchPos);
 		}
 	}
 
-	private static void notifyRail(Level world, Block sourceBlock, RailChangeList changedRails, int index,
+	private static void notifyEastWestBranch(Level world, Block sourceBlock, RailChangeList changedRails, int start, int end,
 			MutableBlockPos scratchPos) {
-		notifyMain(world, sourceBlock, changedRails, index, scratchPos);
-		notifyShape(world, changedRails, index, scratchPos);
-		notifySupport(world, sourceBlock, changedRails, index, scratchPos);
+		for (int index = end - 1; index >= start; --index) {
+			notifyMain(world, sourceBlock, changedRails, index, scratchPos);
+			notifyShape(world, changedRails, index, scratchPos);
+			notifySupport(world, sourceBlock, changedRails, index, scratchPos);
+		}
 	}
 
 	@SuppressWarnings("null")

@@ -29,6 +29,14 @@ public final class RailLithiumBatchTestCases {
 	private record SectionSnapshot(Object data, Object listener, short[] counts, byte[] randomTicks) {
 	}
 
+	private static short[] flagCounts(Object data, int flagCount) throws ReflectiveOperationException {
+		Method getCount = data.getClass().getMethod("getBlockCount", int.class);
+		short[] counts = new short[flagCount];
+		for (int i = 0; i < flagCount; ++i)
+			counts[i] = (short) getCount.invoke(data, i);
+		return counts;
+	}
+
 	public static void batchPreservesLithiumTrackingAndCounters(GameTestHelper helper) {
 		Class<?> dataAccess = optionalClass("net.caffeinemc.mods.lithium.common.world.section.LithiumSectionData");
 		Class<?> counting = optionalClass("net.caffeinemc.mods.lithium.common.block.BlockCountingSection");
@@ -43,12 +51,13 @@ public final class RailLithiumBatchTestCases {
 			Class<?> callback = Class.forName("net.caffeinemc.mods.lithium.common.tracking.block.ChunkSectionChangeCallback");
 			Class<?> tracker = Class.forName("net.caffeinemc.mods.lithium.common.tracking.block.BlockChangeTracker");
 			Class<?> flags = Class.forName("net.caffeinemc.mods.lithium.common.block.BlockStateFlagHolder");
+			int flagCount = Class.forName("net.caffeinemc.mods.lithium.common.block.BlockStateFlags").getField("NUM_TRACKED_FLAGS").getInt(null);
+			helper.assertTrue(flagCount > 0, Component.literal("No Lithium flags to audit"));
 			Method getFlags = flags.getMethod("lithium$getAllFlags");
 			BlockPos origin = helper.absolutePos(new BlockPos(16, 4, 4));
 			origin = origin.offset(Math.floorMod(15 - origin.getX(), 16), Math.floorMod(15 - origin.getY(), 16), 0);
 			RailBatchTestAccess.Context context = new RailBatchTestAccess.Context(32);
 			context.memo.beginWalk(helper.getLevel());
-			context.batchWriter.begin();
 			List<Long> observed = new ArrayList<>();
 			List<BlockState> variants = new ArrayList<>();
 			for (Block block : new Block[] { Blocks.POWERED_RAIL, Blocks.ACTIVATOR_RAIL }) {
@@ -64,16 +73,19 @@ public final class RailLithiumBatchTestCases {
 				helper.assertTrue(getFlags.invoke(previous).equals(getFlags.invoke(target)),
 						Component.literal("Rail POWERED changed Lithium tracked predicates"));
 				helper.getLevel().setBlock(pos, previous, Block.UPDATE_KNOWN_SHAPE | Block.UPDATE_SKIP_ON_PLACE);
+				context.changeList.queue(pos, previous, true);
+			}
+			for (int index = 0; index < variants.size(); ++index) {
+				BlockPos pos = BlockPos.of(context.changeList.position(index));
 				LevelChunk chunk = helper.getLevel().getChunkAt(pos);
 				LevelChunkSection section = chunk.getSection(chunk.getSectionIndex(pos.getY()));
-				context.batchWriter.queue(pos, previous, true);
 				if (snapshots.containsKey(section))
 					continue;
 				Object data = dataAccess.getMethod("lithium$getSectionData").invoke(section);
 				Object oldListener = data.getClass().getMethod("getChangeListener").invoke(data);
-				short[] counts = (short[]) data.getClass().getMethod("getCountsByFlag").invoke(data);
+				short[] counts = flagCounts(data, flagCount);
 				byte[] ticks = (byte[]) data.getClass().getMethod("getRandomTickableBlocksByY").invoke(data);
-				snapshots.put(section, new SectionSnapshot(data, oldListener, counts == null ? null : counts.clone(), ticks == null ? null : ticks.clone()));
+				snapshots.put(section, new SectionSnapshot(data, oldListener, counts, ticks == null ? null : ticks.clone()));
 				Object listener = callback.getConstructor(long.class).newInstance(SectionPos.of(pos).asLong());
 				int sectionX = pos.getX() & ~15;
 				int sectionY = pos.getY() & ~15;
@@ -94,29 +106,20 @@ public final class RailLithiumBatchTestCases {
 				callback.getMethod("addTracker", tracker).invoke(listener, probe);
 				data.getClass().getMethod("setChangeListener", callback).invoke(data, listener);
 			}
-			// Fixtures above use normal setters; only the batch's notifications are
-			// measured.
-			observed.clear();
-			for (var entry : new ArrayList<>(snapshots.entrySet())) {
-				SectionSnapshot snapshot = entry.getValue();
-				short[] counts = (short[]) snapshot.data.getClass().getMethod("getCountsByFlag").invoke(snapshot.data);
-				byte[] ticks = (byte[]) snapshot.data.getClass().getMethod("getRandomTickableBlocksByY").invoke(snapshot.data);
-				snapshots.put(entry.getKey(),
-						new SectionSnapshot(snapshot.data, snapshot.listener, counts == null ? null : counts.clone(), ticks == null ? null : ticks.clone()));
-			}
 			write(helper, context);
 			helper.assertTrue(observed.size() == variants.size(), Component.literal("Lithium did not receive the batch changes"));
 			for (int index = 0; index < observed.size(); ++index) {
 				helper.assertTrue(observed.get(index) == context.changeList.position(index), Component.literal("Lithium was notified about the wrong rail"));
 			}
 			for (SectionSnapshot snapshot : snapshots.values()) {
-				short[] counts = (short[]) snapshot.data.getClass().getMethod("getCountsByFlag").invoke(snapshot.data);
+				short[] counts = flagCounts(snapshot.data, flagCount);
 				byte[] ticks = (byte[]) snapshot.data.getClass().getMethod("getRandomTickableBlocksByY").invoke(snapshot.data);
 				helper.assertTrue(Arrays.equals(snapshot.counts, counts) && Arrays.equals(snapshot.randomTicks, ticks),
 						Component.literal("Batch damaged Lithium Section counts"));
 			}
 			LoggerFactory.getLogger(RailLithiumBatchTestCases.class)
-					.info("Lithium batch audit: 24 POWERED pairs, tracking callbacks delivered, flag/random-tick counts preserved");
+					.info("Lithium batch audit: {} POWERED pairs, {} sections, {} flags, tracking callbacks delivered, flag/random-tick counts preserved",
+							variants.size(), snapshots.size(), flagCount);
 		} catch (ReflectiveOperationException failure) {
 			throw new IllegalStateException(failure);
 		} finally {
@@ -165,9 +168,8 @@ public final class RailLithiumBatchTestCases {
 							Component.literal("Entity cache did not become active"));
 					RailBatchTestAccess.Context context = new RailBatchTestAccess.Context(8);
 					context.memo.beginWalk(helper.getLevel());
-					context.batchWriter.begin();
 					BlockPos absolute = helper.absolutePos(rail);
-					context.batchWriter.queue(absolute, helper.getLevel().getBlockState(absolute), true);
+					context.changeList.queue(absolute, helper.getLevel().getBlockState(absolute), true);
 					write(helper, context);
 					type.getMethod("updateCache", Entity.class).invoke(cache, entity);
 					helper.assertTrue(!(boolean) type.getMethod("canSkipSupportingBlockSearch").invoke(cache)
@@ -236,10 +238,8 @@ public final class RailLithiumBatchTestCases {
 					}
 					RailBatchTestAccess.Context context = new RailBatchTestAccess.Context(8);
 					context.memo.beginWalk(helper.getLevel());
-					context.batchWriter.begin();
-					context.batchWriter.queue(rail, previous, powered);
+					context.changeList.queue(rail, previous, powered);
 					write(helper, context);
-					// Rail propagation sends NC after the batch write, invalidating Lithium's hopper caches.
 					helper.getLevel().updateNeighborsAt(rail, previous.getBlock());
 					int index = 0;
 					for (Direction direction : Direction.values()) {

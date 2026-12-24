@@ -52,18 +52,14 @@ public class RailOptimizationPerformanceGameTestDepowerStages extends RailOptimi
 								POWER_LIMIT, POWER_LIMIT);
 						measure(helper, "depower straight two-direction entry decision",
 								straightProbe::measureDecision);
-						measure(helper, "depower straight one-direction planning after decision",
-								operations -> straightProbe.measureStraightPlan(operations, true));
+						measure(helper, "depower straight fused plan and collection", straightProbe::measurePlan);
 
 						var mixedProbe = RailHotPathBenchmarkAccess.depowerStageProbe(
 								helper.getLevel(), absoluteMixedRails[POWER_LIMIT],
 								POWER_LIMIT, POWER_LIMIT);
 						measure(helper, "depower mixed-slope two-direction entry decision",
 								mixedProbe::measureDecision);
-						measure(helper, "depower mixed-slope straight-path rejection after decision",
-								operations -> mixedProbe.measureStraightRejection(operations, true));
-						measure(helper, "depower mixed-slope connected planning after rejection",
-								operations -> mixedProbe.measureConnectedPlan(operations, true));
+						measure(helper, "depower mixed-slope fused plan and collection", mixedProbe::measurePlan);
 
 						BlockPos straightLever = straightRails[POWER_LIMIT].north();
 						BlockPos mixedLever = mixedRails[POWER_LIMIT].north();

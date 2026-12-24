@@ -35,7 +35,9 @@ import net.minecraft.world.level.block.state.properties.AttachFace;
 import net.minecraft.world.level.block.state.properties.RailShape;
 import net.minecraft.world.level.redstone.Orientation;
 import net.neoforged.bus.api.IEventBus;
+import net.neoforged.neoforge.common.NeoForge;
 import net.neoforged.neoforge.event.RegisterGameTestsEvent;
+import net.neoforged.neoforge.event.level.BlockEvent.NeighborNotifyEvent;
 import net.neoforged.neoforge.registries.DeferredBlock;
 import net.neoforged.neoforge.registries.DeferredRegister;
 import org.jspecify.annotations.Nullable;
@@ -55,11 +57,36 @@ final class RailOptimizationNeoForgeFollowupGameTest {
 	}
 
 	static void registerTests(RegisterGameTestsEvent event) {
+		register(event, "followup_canceled_neighbors", RailOptimizationNeoForgeFollowupGameTest::verifyCanceledNeighbors);
 		for (Direction direction : List.of(Direction.EAST, Direction.WEST, Direction.SOUTH, Direction.NORTH)) {
 			register(event, "followup_updates_" + direction.getName(), h -> verifyUpdates(h, direction));
 		}
 		register(event, "followup_observer_piston_east_west", h -> verifyObserverPistons(h, Direction.EAST));
 		register(event, "followup_observer_piston_north_south", h -> verifyObserverPistons(h, Direction.SOUTH));
+	}
+
+	private static void verifyCanceledNeighbors(GameTestHelper helper) {
+		Fixture line = placeLine(helper, LOWER, Direction.EAST, Blocks.POWERED_RAIL, 1, RailShape.EAST_WEST);
+		BlockPos probe = LOWER.south();
+		put(helper, probe, PROBE.get().defaultBlockState());
+		Fixture fixture = new Fixture(line.rails(), line.lever(), new BlockPos[]{probe});
+		BlockPos source = helper.absolutePos(LOWER);
+		Consumer<NeighborNotifyEvent> cancel = event -> {
+			if (source.equals(event.getPos()) && event.getNotifiedSides().size() == 6)
+				event.setCanceled(true);
+		};
+		NeoForge.EVENT_BUS.addListener(NeighborNotifyEvent.class, cancel);
+		try {
+			Edges original = inMode(false, () -> captureEdges(helper, fixture));
+			for (var edge : List.of(original.on(), original.off())) {
+				helper.assertTrue(kind(edge, "NC").isEmpty() && !kind(edge, "PP").isEmpty(),
+						Component.literal("Canceling a rail NC must still deliver its PP"));
+			}
+			equal(helper, original, inMode(true, () -> captureEdges(helper, fixture)), "Canceled six-way rail NC");
+		} finally {
+			NeoForge.EVENT_BUS.unregister(cancel);
+		}
+		helper.succeed();
 	}
 
 	private static void register(RegisterGameTestsEvent event, String name, Consumer<GameTestHelper> body) {

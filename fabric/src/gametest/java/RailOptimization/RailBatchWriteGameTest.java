@@ -8,6 +8,16 @@ import net.fabricmc.fabric.api.gametest.v1.GameTest;
 import net.minecraft.gametest.framework.GameTestHelper;
 
 public final class RailBatchWriteGameTest {
+	@GameTest(environment = "railoptimization-gametest:serial_batch_write", structure = "railoptimization-gametest:batch_write_empty", maxTicks = 280, padding = 60)
+	public void uphillObserverWins(GameTestHelper helper) {
+		RailNotificationBatchTestCases.uphillObserverWins(helper, RailLogicTestAccess::forceVanillaAt);
+	}
+
+	@GameTest(environment = "railoptimization-gametest:serial_batch_write", structure = "railoptimization-gametest:batch_write_empty", maxTicks = 100, padding = 60)
+	public void lowerSupplySurvivesUpperCutoff(GameTestHelper helper) {
+		RailBatchWriteTestCases.lowerSupplySurvivesUpperCutoff(helper);
+	}
+
 	@GameTest(environment = "railoptimization-gametest:serial_batch_write", structure = "railoptimization-gametest:batch_write_empty", maxTicks = 100, padding = 60)
 	public void realLeverUsesMultiRailBatchesAndHonorsLimit(GameTestHelper helper) {
 		RailBatchWriteTestCases.realLeverUsesMultiRailBatchesAndHonorsLimit(helper);

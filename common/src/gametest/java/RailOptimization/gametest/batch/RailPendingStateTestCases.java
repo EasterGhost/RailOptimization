@@ -17,7 +17,6 @@ public final class RailPendingStateTestCases {
 				RailBatchTestAccess.Context context = new RailBatchTestAccess.Context(limit);
 				for (int pass = 0; pass < 3; ++pass) {
 					context.reset();
-					context.batchWriter.begin();
 					BlockPos origin = new BlockPos(-48 + pass * 160, 20 + pass * 32, -80 + pass * 160);
 					int reach = pass == 2 ? 1 : limit;
 					BlockPos[] positions = new BlockPos[reach * 2 + 1];
@@ -29,7 +28,7 @@ public final class RailPendingStateTestCases {
 					for (int index = 0; index < positions.length; ++index) {
 						BlockPos pos = positions[index];
 						assertPending(helper, context, pos, null);
-						context.batchWriter.queue(pos, previous, (index & 1) == 0);
+						context.changeList.queue(pos, previous, (index & 1) == 0);
 						for (int queued = 0; queued <= index; ++queued) {
 							BlockPos pending = positions[queued];
 							assertPending(helper, context, pending, previous.setValue(PoweredRailBlock.POWERED, (queued & 1) == 0));
@@ -41,14 +40,13 @@ public final class RailPendingStateTestCases {
 				}
 			}
 			RailBatchTestAccess.Context context = new RailBatchTestAccess.Context(8);
-			context.batchWriter.begin();
 			BlockPos origin = new BlockPos(0, 20, 0);
 			BlockPos[] collisions = { origin, origin.above(), offset(origin, eastWest, 0, 0, 1), offset(origin, eastWest, 10, 0, 0) };
 			for (BlockPos pos : collisions)
-				context.batchWriter.queue(pos, previous, true);
+				context.changeList.queue(pos, previous, true);
 			for (BlockPos pos : collisions)
 				assertPending(helper, context, pos, previous.setValue(PoweredRailBlock.POWERED, true));
-			context.batchWriter.queue(origin, previous, false);
+			context.changeList.queue(origin, previous, false);
 			assertPending(helper, context, origin, previous);
 		}
 		helper.succeed();
@@ -59,6 +57,6 @@ public final class RailPendingStateTestCases {
 	}
 
 	private static void assertPending(GameTestHelper helper, RailBatchTestAccess.Context context, BlockPos pos, BlockState expected) {
-		helper.assertTrue(context.batchWriter.pendingState(pos) == expected, Component.literal("Pending state mismatch at " + pos));
+		helper.assertTrue(context.changeList.pendingState(pos) == expected, Component.literal("Pending state mismatch at " + pos));
 	}
 }

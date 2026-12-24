@@ -11,6 +11,18 @@ import org.spongepowered.asm.mixin.Unique;
 public abstract class BlockStateMixin implements RailStateAccess {
 	@Unique
 	private byte railoptimization$railData;
+	@Unique
+	private byte railoptimization$neighborFlags;
+
+	@Override
+	public byte railoptimization$neighborFlags() {
+		return railoptimization$neighborFlags;
+	}
+
+	@Override
+	public void railoptimization$setNeighborFlags(byte flags) {
+		railoptimization$neighborFlags = flags;
+	}
 
 	@Override
 	public int railoptimization$getRailData() {

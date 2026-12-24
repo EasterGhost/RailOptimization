@@ -6,4 +6,8 @@ public interface RailStateAccess {
 	int INITIALIZED_MASK = 1 << 5;
 
 	int railoptimization$getRailData();
+
+	byte railoptimization$neighborFlags();
+
+	void railoptimization$setNeighborFlags(byte flags);
 }

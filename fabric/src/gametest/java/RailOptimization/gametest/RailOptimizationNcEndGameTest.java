@@ -84,6 +84,12 @@ public class RailOptimizationNcEndGameTest extends RailOptimizationGameTestSuppo
 		placeFixture(helper, ORIGIN, lowerOptimized);
 		placeFixture(helper, upperOrigin, !lowerOptimized);
 		BlockPos[] targets = Arrays.stream(PISTONS).map(BlockPos::below).toArray(BlockPos[]::new);
+		for (BlockPos origin : List.of(ORIGIN, upperOrigin)) {
+			BlockPos[] watched = Arrays.stream(RAILS).map(origin::offset).toArray(BlockPos[]::new);
+			for (BlockPos target : targets) {
+				placeOrderRecorder(helper, origin.offset(target), watched);
+			}
+		}
 		Map<String, List<RailNeighborUpdateTrace.Update>> traces = new LinkedHashMap<>();
 		helper.startSequence().thenIdle(4).thenExecute(() -> {
 			for (String edge : List.of("on", "off")) {

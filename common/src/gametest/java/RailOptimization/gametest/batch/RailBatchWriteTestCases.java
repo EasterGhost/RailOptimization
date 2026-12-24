@@ -43,6 +43,45 @@ public final class RailBatchWriteTestCases {
 		realLeverBatch(helper, 64);
 	}
 
+	public static void lowerSupplySurvivesUpperCutoff(GameTestHelper helper) {
+		boolean enabled = RailLogic.isOptimizationEnabled();
+		try {
+			RailLogic.setOptimizationEnabled(true);
+			for (int x : new int[]{6, 16}) {
+				BlockPos high = new BlockPos(x, 6, 4);
+				BlockPos middle = high.west().below();
+				BlockPos low = high.below(2);
+				BlockPos west = high.west(2);
+				BlockPos upperLever = high.north();
+				BlockPos lowerLever = low.south();
+				for (BlockPos pos : new BlockPos[]{high, middle, low, west, upperLever, lowerLever})
+					helper.setBlock(pos.below(), Blocks.STONE);
+				BlockState lever = Blocks.LEVER.defaultBlockState().setValue(FaceAttachedHorizontalDirectionalBlock.FACE, AttachFace.FLOOR)
+						.setValue(LeverBlock.FACING, Direction.NORTH);
+				helper.setBlock(upperLever, lever);
+				helper.setBlock(lowerLever, lever);
+				BlockState rail = Blocks.POWERED_RAIL.defaultBlockState().setValue(PoweredRailBlock.SHAPE, RailShape.EAST_WEST);
+				for (BlockPos pos : new BlockPos[]{low, middle, high, west})
+					helper.setBlock(pos, rail);
+				if (x == 16) helper.setBlock(west, Blocks.AIR);
+				helper.assertBlockProperty(middle, PoweredRailBlock.SHAPE, RailShape.ASCENDING_WEST);
+				helper.assertBlockProperty(low, PoweredRailBlock.SHAPE, RailShape.ASCENDING_WEST);
+				helper.pullLever(lowerLever);
+				helper.assertBlockProperty(high, PoweredRailBlock.POWERED, false);
+				helper.assertBlockProperty(middle, PoweredRailBlock.POWERED, true);
+				helper.pullLever(upperLever);
+				helper.assertBlockProperty(high, PoweredRailBlock.POWERED, true);
+				helper.pullLever(upperLever);
+				helper.assertBlockProperty(high, PoweredRailBlock.POWERED, false);
+				helper.assertBlockProperty(middle, PoweredRailBlock.POWERED, true);
+				helper.assertBlockProperty(low, PoweredRailBlock.POWERED, true);
+			}
+		} finally {
+			RailLogic.setOptimizationEnabled(enabled);
+		}
+		helper.succeed();
+	}
+
 	@SuppressWarnings("null")
 	private static void realLeverBatch(GameTestHelper helper, int limit) {
 		BlockPos[] rails = new BlockPos[limit * 2 + 3];
@@ -118,7 +157,6 @@ public final class RailBatchWriteTestCases {
 			for (boolean powered : new boolean[] { true, false }) {
 				context.reset();
 				context.memo.beginWalk(helper.getLevel());
-				context.batchWriter.begin();
 				IdentityHashMap<LevelChunkSection, short[]> counts = new IdentityHashMap<>();
 				IdentityHashMap<LevelChunk, Boolean> chunks = new IdentityHashMap<>();
 				int[][] heights = new int[rails.length][HEIGHTMAPS.length];
@@ -137,7 +175,7 @@ public final class RailBatchWriteTestCases {
 					for (int h = 0; h < HEIGHTMAPS.length; h++)
 						heights[i][h] = chunk.getHeight(HEIGHTMAPS[h], rail.getX() & 15, rail.getZ() & 15);
 					BlockState previous = helper.getLevel().getBlockState(rail);
-					context.batchWriter.queue(rail, previous, powered);
+					context.changeList.queue(rail, previous, powered);
 				}
 				for (int i = 0; i < rails.length; i++) {
 					helper.assertTrue(helper.getLevel().getBlockState(rails[i]) == context.changeList.state(i),
@@ -282,11 +320,10 @@ public final class RailBatchWriteTestCases {
 			BlockState original = Blocks.POWERED_RAIL.defaultBlockState();
 			RailBatchTestAccess.Context context = new RailBatchTestAccess.Context(8);
 			context.memo.beginWalk(helper.getLevel());
-			context.batchWriter.begin();
 			for (int index = 0; index < 2; ++index) {
 				BlockPos pos = helper.absolutePos(new BlockPos(4 + index, 3, 4));
 				helper.getLevel().setBlock(pos, original, Block.UPDATE_KNOWN_SHAPE | Block.UPDATE_SKIP_ON_PLACE);
-				context.batchWriter.queue(pos, original, true);
+				context.changeList.queue(pos, original, true);
 			}
 			long writesBefore = RailBatchWriteAudit.writes;
 			long fallbackBefore = RailBatchWriteAudit.fallbackBatches;

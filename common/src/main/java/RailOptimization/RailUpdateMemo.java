@@ -17,13 +17,8 @@ public final class RailUpdateMemo {
 	private static final long POWERED_MASK = 1L << 62;
 	private static final long OCCUPIED_MASK = 1L << 63;
 
-	private static final ThreadLocal<LaneWriteDepth> LANE_WRITE_DEPTH = ThreadLocal.withInitial(LaneWriteDepth::new);
 	private static final ThreadLocal<List<RailUpdateMemo>> MEMOS = ThreadLocal.withInitial(ArrayList::new);
 	private static final ThreadLocal<RailUpdateMemo> TOP = new ThreadLocal<>();
-
-	private static final class LaneWriteDepth {
-		int value;
-	}
 
 	private final long[] keys = new long[CAPACITY];
 	private final long[] meta = new long[CAPACITY];
@@ -35,20 +30,10 @@ public final class RailUpdateMemo {
 	}
 
 	public static void onBlockStateChanged(Level level) {
-		if (LANE_WRITE_DEPTH.get().value != 0) {
+		if (RailSupportCache.isWriting()) {
 			return;
 		}
 		levelEpoch(level).incrementAndGet();
-	}
-
-	static void beginLaneWrite() {
-		RailSupportCache.beginLaneWrite();
-		LANE_WRITE_DEPTH.get().value++;
-	}
-
-	static void endLaneWrite() {
-		LANE_WRITE_DEPTH.get().value--;
-		RailSupportCache.endLaneWrite();
 	}
 
 	static void trackContext(RailUpdateMemo memo) {
@@ -91,9 +76,10 @@ public final class RailUpdateMemo {
 		Arrays.fill(meta, 0L);
 	}
 
-	void bindLevel(Level level) {
-		if (ownerLevel != level) {
-			beginWalk(level);
+	static void confirmUnchanged(Level level, BlockPos pos, boolean powered, int powerLimit) {
+		RailUpdateMemo memo = TOP.get();
+		if (memo != null && memo.ownerLevel == level) {
+			memo.confirm(pos, powered, powerLimit);
 		}
 	}
 
@@ -103,10 +89,7 @@ public final class RailUpdateMemo {
 
 	void confirm(long position, boolean powered, int powerLimit) {
 		long currentEpoch = ownerEpoch.get();
-		long entryMeta = (currentEpoch & EPOCH_MASK)
-				| ((long) (powerLimit - 1) << POWER_LIMIT_SHIFT)
-				| (powered ? POWERED_MASK : 0)
-				| OCCUPIED_MASK;
+		long entryMeta = encodeMeta(currentEpoch, powerLimit, powered);
 		int index = hashIndex(position);
 		for (int probes = CAPACITY; probes > 0; --probes) {
 			if (meta[index] == 0) {
@@ -136,7 +119,7 @@ public final class RailUpdateMemo {
 			return 0;
 		}
 		if (keys[index] == position) {
-			return meta[index] == expectedMeta(powerLimit, currentPowered) ? 1 : -1;
+			return meta[index] == encodeMeta(ownerEpoch.get(), powerLimit, currentPowered) ? 1 : -1;
 		}
 		for (int probes = CAPACITY - 1; probes > 0; --probes) {
 			index = (index + 1) & MASK;
@@ -144,16 +127,16 @@ public final class RailUpdateMemo {
 				return 0;
 			}
 			if (keys[index] == position) {
-				return meta[index] == expectedMeta(powerLimit, currentPowered) ? 1 : -1;
+				return meta[index] == encodeMeta(ownerEpoch.get(), powerLimit, currentPowered) ? 1 : -1;
 			}
 		}
 		return 0;
 	}
 
-	private long expectedMeta(int powerLimit, boolean currentPowered) {
-		return (ownerEpoch.get() & EPOCH_MASK)
+	private static long encodeMeta(long epoch, int powerLimit, boolean powered) {
+		return (epoch & EPOCH_MASK)
 				| ((long) (powerLimit - 1) << POWER_LIMIT_SHIFT)
-				| (currentPowered ? POWERED_MASK : 0)
+				| (powered ? POWERED_MASK : 0)
 				| OCCUPIED_MASK;
 	}
 

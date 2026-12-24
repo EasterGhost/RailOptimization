@@ -19,6 +19,6 @@ public abstract class RailNotificationBatchMixin {
 		EnumSet<Direction> directions = EnumSet.allOf(Direction.class);
 		if (skipped != null) directions.remove(skipped);
 		boolean canceled = EventHooks.onNeighborNotify(level, pos, level.getBlockState(pos), directions, false).isCanceled();
-		if (skipped != null && canceled) ci.cancel();
+		if (canceled) ci.cancel();
 	}
 }

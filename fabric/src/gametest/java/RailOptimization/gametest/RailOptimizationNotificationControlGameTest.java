@@ -1,6 +1,9 @@
 package RailOptimization.gametest;
 
 import RailOptimization.RailLogicTestAccess;
+import RailOptimization.RailNeighborPolicy;
+import RailOptimization.RailStateAccess;
+import RailOptimization.config.RailOptimizationConfigManager;
 import com.google.gson.GsonBuilder;
 import java.io.IOException;
 import java.io.UncheckedIOException;
@@ -16,12 +19,17 @@ import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
 import net.minecraft.gametest.framework.GameTestHelper;
 import net.minecraft.network.chat.Component;
+import net.minecraft.world.level.block.Block;
 import net.minecraft.world.level.block.Blocks;
 import net.minecraft.world.level.block.FaceAttachedHorizontalDirectionalBlock;
 import net.minecraft.world.level.block.LeverBlock;
 import net.minecraft.world.level.block.PoweredRailBlock;
+import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.level.block.state.properties.AttachFace;
+import net.minecraft.world.level.block.state.properties.BlockStateProperties;
 import net.minecraft.world.level.block.state.properties.RailShape;
+import net.minecraft.world.level.levelgen.structure.BoundingBox;
+import net.minecraft.world.level.material.Fluids;
 
 public class RailOptimizationNotificationControlGameTest extends RailOptimizationGameTestSupport {
 	@GameTest(environment = "railoptimization-gametest:serial_163", maxTicks = 80, padding = 40)
@@ -64,16 +72,147 @@ public class RailOptimizationNotificationControlGameTest extends RailOptimizatio
 		verifyEndpointControls(helper, Direction.NORTH);
 	}
 
+	@GameTest(environment = "railoptimization-gametest:serial_197", structure = "railoptimization-gametest:review_tall_empty", maxTicks = 100, padding = 40)
+	public void railBatchKeepsGameMasterCallbacks(GameTestHelper helper) {
+		Fixture fixture = placeFixture(helper, new BlockPos(3, RAIL_Y, 3), Direction.EAST, Direction.SOUTH, RailShape.EAST_WEST, false, true);
+		Block[] technical = {Blocks.COMMAND_BLOCK, Blocks.CHAIN_COMMAND_BLOCK, Blocks.REPEATING_COMMAND_BLOCK,
+				Blocks.STRUCTURE_BLOCK, Blocks.TEST_BLOCK, Blocks.JIGSAW, Blocks.TEST_INSTANCE_BLOCK};
+		helper.startSequence().thenIdle(2).thenExecute(() -> {
+			placeOrderRecorder(helper, fixture.probes()[technical.length], fixture.rails());
+			for (int i = 0; i < technical.length; i++) {
+				helper.setBlock(fixture.probes()[i], technical[i]);
+			}
+			BlockPos[] targets = absolute(helper, fixture.probes());
+			BlockPos[] rails = absolute(helper, fixture.rails());
+			for (boolean optimized : new boolean[] {false, true}) {
+				setMode(helper, fixture, optimized);
+				for (boolean powered : new boolean[] {true, false}) {
+					var updates = RailNeighborUpdateTrace.capture(helper.getLevel(), targets, rails, () -> helper.pullLever(fixture.lever()));
+					assertRailsPowered(helper, fixture.rails(), powered);
+					boolean[] received = new boolean[targets.length];
+					for (var update : updates) {
+						if (update.sourceBlock().equals("minecraft:powered_rail")) received[update.target()] = true;
+					}
+					for (int i = 0; i < targets.length; i++) {
+						boolean emptyCallback = i < technical.length && (technical[i] == Blocks.JIGSAW || technical[i] == Blocks.TEST_INSTANCE_BLOCK);
+						boolean expected = !optimized || !emptyCallback;
+						helper.assertTrue(received[i] == expected, Component.literal("Unexpected rail NC at " + targets[i] + ", optimized=" + optimized));
+					}
+				}
+			}
+		}).thenSucceed();
+	}
+
+	@GameTest(environment = "railoptimization-gametest:serial_198", maxTicks = 1)
+	public void railNeighborCallbacksAreClassifiedIndependently(GameTestHelper helper) {
+		assertSkippedCallbacks(helper, Blocks.AIR, true, true);
+		assertSkippedCallbacks(helper, Blocks.STONE, true, true);
+		assertSkippedCallbacks(helper, Blocks.OBSERVER, true, false);
+		assertSkippedCallbacks(helper, Blocks.HOPPER, false, true);
+		assertSkippedCallbacks(helper, Blocks.REDSTONE_LAMP, false, true);
+		assertSkippedCallbacks(helper, Blocks.OAK_STAIRS, true, false);
+		assertSkippedCallbacks(helper, Blocks.SMALL_DRIPLEAF, true, false);
+		assertSkippedCallbacks(helper, Blocks.CANDLE, true, false);
+		assertSkippedCallbacks(helper, Blocks.SCULK_SENSOR, true, false);
+		assertWaterTickCallbacks(helper, false, Blocks.RAIL, Blocks.POWERED_RAIL, Blocks.ACTIVATOR_RAIL, Blocks.DETECTOR_RAIL, Blocks.OAK_TRAPDOOR);
+		assertWaterTickCallbacks(helper, true, Blocks.OAK_SLAB, Blocks.IRON_CHAIN, Blocks.ENDER_CHEST);
+		Blocks.COPPER_CHAIN.forEach(block -> assertWaterTickCallbacks(helper, true, block));
+		Blocks.COPPER_GRATE.forEach(block -> assertWaterTickCallbacks(helper, true, block));
+		helper.succeed();
+	}
+
+	private static void assertWaterTickCallbacks(GameTestHelper helper, boolean skipNC, Block... blocks) {
+		for (Block block : blocks) {
+			for (var state : block.getStateDefinition().getPossibleStates())
+				assertSkippedCallbacks(helper, state, skipNC, !state.getValue(BlockStateProperties.WATERLOGGED));
+		}
+	}
+
+	@GameTest(environment = "railoptimization-gametest:serial_199", structure = "railoptimization-gametest:review_tall_empty", maxTicks = 20, padding = 40)
+	public void railShapeUpdatesScheduleWaterTicks(GameTestHelper helper) {
+		for (boolean optimized : new boolean[] {false, true}) {
+			BlockPos start = new BlockPos(3, RAIL_Y, 3);
+			Fixture fixture = placeFixture(helper, optimized ? mirrorCopy(start) : start, Direction.EAST, Direction.SOUTH, RailShape.EAST_WEST, false);
+			BlockPos rail = fixture.rails()[1];
+			BlockPos first = fixture.rails()[0];
+			Map<BlockPos, Block> neighbors = Map.of(rail.south(), Blocks.OAK_SLAB, rail.east(), Blocks.OAK_TRAPDOOR,
+					first.west(), Blocks.IRON_CHAIN, first.south(), Blocks.COPPER_GRATE.weathering().unaffected(), rail.above(), Blocks.ENDER_CHEST);
+			List<BlockPos> waterlogged = Stream.concat(Stream.of(rail), neighbors.keySet().stream()).toList();
+			helper.setBlock(rail, helper.getBlockState(rail).setValue(BlockStateProperties.WATERLOGGED, true));
+			neighbors.forEach((pos, block) -> helper.setBlock(pos, block.defaultBlockState().setValue(BlockStateProperties.WATERLOGGED, true)));
+			setMode(helper, fixture, optimized);
+			var waterTicks = helper.getLevel().getFluidTicks();
+			for (boolean powered : new boolean[] {true, false}) {
+				for (BlockPos pos : waterlogged)
+					waterTicks.clearArea(new BoundingBox(helper.absolutePos(pos)));
+				helper.pullLever(fixture.lever());
+				assertRailsPowered(helper, fixture.rails(), powered);
+				for (BlockPos pos : waterlogged) {
+					helper.assertBlockProperty(pos, BlockStateProperties.WATERLOGGED, true);
+					helper.assertTrue(waterTicks.hasScheduledTick(helper.absolutePos(pos), Fluids.WATER),
+							Component.literal("Missing water tick at " + pos + ", optimized=" + optimized + ", powered=" + powered));
+				}
+			}
+		}
+		helper.succeed();
+	}
+
+	@GameTest(environment = "railoptimization-gametest:serial_200", maxTicks = 20, padding = 40)
+	public void experimentCommandsToggleCallbacksIndependently(GameTestHelper helper) {
+		var server = helper.getLevel().getServer();
+		var source = server.createCommandSourceStack();
+		var initial = RailOptimizationConfigManager.current();
+		Fixture fixture = placeFixture(helper, new BlockPos(3, RAIL_Y, 3), Direction.EAST, Direction.SOUTH, RailShape.EAST_WEST, false);
+		setMode(helper, fixture, true);
+		BlockPos target = helper.absolutePos(fixture.rails()[1].south());
+		var sequence = helper.startSequence();
+		for (boolean nc : new boolean[] {true, false}) {
+			for (boolean pp : new boolean[] {false, true}) {
+				sequence.thenExecute(() -> {
+					int before = ((RailStateAccess) (Object) Blocks.STONE.defaultBlockState()).railoptimization$neighborFlags();
+					server.getCommands().performPrefixedCommand(source, "railoptimization experiment skipNC " + (nc ? "on" : "off"));
+					server.getCommands().performPrefixedCommand(source, "railoptimization experiment skipPP " + (pp ? "on" : "off"));
+					var config = RailOptimizationConfigManager.current();
+					helper.assertTrue(config.skipNC() == nc && config.skipPP() == pp, Component.literal("Unexpected settings: " + config));
+					helper.assertTrue(((RailStateAccess) (Object) Blocks.STONE.defaultBlockState()).railoptimization$neighborFlags() == before,
+							Component.literal("Callback policy changed mid-tick"));
+				}).thenExecuteAfter(1, () -> {
+					for (boolean powered : new boolean[] {true, false}) {
+						var delivery = RailNeighborUpdateTrace.captureDelivery(helper.getLevel(), target, absolute(helper, fixture.rails()),
+								() -> helper.pullLever(fixture.lever()));
+						assertRailsPowered(helper, fixture.rails(), powered);
+						helper.assertTrue(delivery.nc() != nc && delivery.pp() != pp, Component.literal("Unexpected stone callbacks: " + delivery + " for skipNC=" + nc + ", skipPP=" + pp));
+					}
+				});
+			}
+		}
+		sequence.thenExecute(() -> {
+			RailOptimizationConfigManager.setSkipNC(initial.skipNC());
+			RailOptimizationConfigManager.setSkipPP(initial.skipPP());
+		}).thenExecuteAfter(1, () -> assertSkippedCallbacks(helper, Blocks.STONE, initial.skipNC(), initial.skipPP())).thenSucceed();
+	}
+
+	private static void assertSkippedCallbacks(GameTestHelper helper, Block block, boolean skipNC, boolean skipPP) {
+		for (var state : block.getStateDefinition().getPossibleStates())
+			assertSkippedCallbacks(helper, state, skipNC, skipPP);
+	}
+
+	private static void assertSkippedCallbacks(GameTestHelper helper, BlockState state, boolean skipNC, boolean skipPP) {
+		int flags = ((RailStateAccess) (Object) state).railoptimization$neighborFlags();
+		helper.assertTrue(((flags & RailNeighborPolicy.SKIP_NC) != 0) == skipNC, Component.literal("Unexpected NC policy for " + state));
+		helper.assertTrue(((flags & RailNeighborPolicy.SKIP_PP) != 0) == skipPP, Component.literal("Unexpected PP policy for " + state));
+	}
+
 	private static void verifyEndpointControls(GameTestHelper helper, Direction axis) {
 		Direction side = axis.getAxis() == Direction.Axis.X ? Direction.SOUTH : Direction.EAST;
 		RailShape shape = axis.getAxis() == Direction.Axis.X ? RailShape.EAST_WEST : RailShape.NORTH_SOUTH;
-		Fixture lower = placeFixture(helper, new BlockPos(3, RAIL_Y, 3), axis, side, shape, false, true);
-		Fixture upper = placeFixture(helper, mirrorCopy(lower.rails()[0]), axis, side, shape, false, true);
+		Fixture lower = placeFixture(helper, new BlockPos(3, RAIL_Y, 3), axis, side, shape, true, true);
+		Fixture upper = placeFixture(helper, mirrorCopy(lower.rails()[0]), axis, side, shape, true, true);
 		helper.startSequence().thenIdle(2).thenExecute(() -> {
-			PairTrace vv = runPair(helper, lower, upper, false, false, false, shape, false);
-			PairTrace oo = runPair(helper, lower, upper, true, true, true, shape, false);
-			PairTrace vo = runPair(helper, lower, upper, false, true, true, shape, false);
-			PairTrace ov = runPair(helper, lower, upper, true, false, false, shape, false);
+			PairTrace vv = runPair(helper, lower, upper, false, false, false, shape, true);
+			PairTrace oo = runPair(helper, lower, upper, true, true, true, shape, true);
+			PairTrace vo = runPair(helper, lower, upper, false, true, true, shape, true);
+			PairTrace ov = runPair(helper, lower, upper, true, false, false, shape, true);
 			writeEvidence("ends_branch_" + axis.getName() + ".json", Map.of("VV", vv, "OO", oo, "VO", vo, "OV", ov));
 			assertEqual(helper, vv.lower(), vv.upper(), "endpoint vanilla/vanilla control");
 			assertEqual(helper, oo.lower(), oo.upper(), "endpoint optimized/optimized control");
@@ -162,6 +301,10 @@ public class RailOptimizationNotificationControlGameTest extends RailOptimizatio
 				absolute(helper, fixture.probes()), absolute(helper, fixture.rails()), () -> helper.pullLever(fixture.lever()));
 		helper.assertBlockProperty(fixture.lever(), LeverBlock.POWERED, powering);
 		assertRailsPowered(helper, fixture.rails(), powering);
+		if (!recorders && RailLogicTestAccess.positionMode(helper.absolutePos(fixture.rails()[0])) == RailLogicTestAccess.MODE_OPTIMIZED) {
+			helper.assertTrue(updates.isEmpty(), Component.literal("empty NC callback was dispatched: " + updates));
+			return updates;
+		}
 		int previousRecorderOrder = 0;
 		boolean[] seen = new boolean[fixture.probes().length];
 		for (RailNeighborUpdateTrace.Update update : updates) {
@@ -214,7 +357,7 @@ public class RailOptimizationNotificationControlGameTest extends RailOptimizatio
 			if (recorders) {
 				placeOrderRecorder(helper, probe, rails);
 			} else {
-				helper.setBlock(probe, Blocks.STONE);
+				helper.setBlock(probe, probe.equals(probes[0]) ? Blocks.AIR : Blocks.STONE);
 			}
 		}
 		return new Fixture(rails, probes, lever);

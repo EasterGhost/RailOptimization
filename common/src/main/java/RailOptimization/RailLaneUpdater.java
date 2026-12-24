@@ -8,161 +8,81 @@ import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.level.block.state.properties.RailShape;
 
 final class RailLaneUpdater {
-
 	private RailLaneUpdater() {
 	}
 
-	static void powerLane(PoweredRailBlock self, Level world, BlockPos pos, BlockState mainState, RailShape railShape, RailUpdateContext context,
-			boolean directlyPowered) {
-		context.memo.beginWalk(world);
-		RailUpdateMemo.trackContext(context.memo);
-		context.batchWriter.begin();
-		RailChangeList changedRails = context.changeList;
-		int firstDirectionCount;
-		int secondDirectionCount;
-		RailUpdateMemo.beginLaneWrite();
-		try {
-			context.batchWriter.queue(pos, mainState, true);
-			firstDirectionCount = setRailPositionsPower(self, world, pos, mainState, context, true, directlyPowered);
-			secondDirectionCount = setRailPositionsPower(self, world, pos, mainState, context, false, directlyPowered);
-			context.batchWriter.write(world, context);
-		} finally {
-			RailUpdateMemo.endLaneWrite();
+	static void update(PoweredRailBlock self, Level level, BlockPos pos, BlockState state, boolean powered, RailUpdateContext context) {
+		boolean direct = context.hasNeighborSignal(level, pos);
+		int split;
+		if (powered) {
+			if (direct) return;
+			split = RailDepowerPlanner.plan(self, level, pos, state, context);
+			if (split < 0) {
+				RailUpdateMemo.confirmUnchanged(level, pos, true, context.railPowerLimit);
+				return;
+			}
+		} else {
+			int remaining = direct ? context.railPowerLimit : supply(self, level, pos, state, context);
+			if (remaining < 0) {
+				RailUpdateMemo.confirmUnchanged(level, pos, false, context.railPowerLimit);
+				return;
+			}
+			context.changeList.queue(pos, state, true);
+			boolean eastWest = RailPath.RAIL_AXIS[RailPath.railData(state) & RailStateAccess.SHAPE_MASK] == RailPath.AXIS_EAST_WEST;
+			int dx = eastWest ? -1 : 0;
+			int dz = eastWest ? 0 : 1;
+			powerBranch(self, level, pos, state, context, dx, dz, true, remaining);
+			split = context.changeList.size();
+			powerBranch(self, level, pos, state, context, -dx, -dz, false, remaining);
 		}
 
-		RailUpdateNotifier.updateRails(world, mainState.getBlock(), railShape, firstDirectionCount, secondDirectionCount, changedRails, context.scratchPos);
-	}
-
-	static void dePowerLane(PoweredRailBlock self, Level world, BlockPos pos, BlockState mainState, RailShape railShape, RailUpdateContext context,
-			int firstPlan, int secondPlan) {
-		context.memo.beginWalk(world);
+		context.memo.beginWalk(level);
 		RailUpdateMemo.trackContext(context.memo);
-		context.beginDepowering();
-		RailChangeList changedRails = context.changeList;
-		int firstDirectionCount;
-		int secondDirectionCount;
-		RailUpdateMemo.beginLaneWrite();
+		RailSupportCache.beginLaneWrite();
 		try {
-			context.batchWriter.queue(pos, mainState, false);
-			firstDirectionCount = firstPlan < 0 ? setRailPositionsDePower(self, world, pos, mainState, true, context)
-					: queueConnectedRailsToDepower(firstPlan, context, 0);
-			secondDirectionCount = secondPlan < 0 ? setRailPositionsDePower(self, world, pos, mainState, false, context)
-					: queueConnectedRailsToDepower(secondPlan, context, context.railPowerLimit);
-			context.batchWriter.write(world, context);
+			context.batchWriter.write(level, context);
 		} finally {
-			RailUpdateMemo.endLaneWrite();
+			RailSupportCache.endLaneWrite();
 		}
-
-		RailUpdateNotifier.updateRails(world, mainState.getBlock(), railShape, firstDirectionCount, secondDirectionCount, changedRails, context.scratchPos);
+		RailUpdateNotifier.updateRails(level, split, context.changeList, context.scratchPos);
 	}
 
-	private static int setRailPositionsPower(PoweredRailBlock self, Level world, BlockPos pos, BlockState sourceState, RailUpdateContext context,
-			boolean forward, boolean directlyPowered) {
-		int count = 0;
+	private static int supply(PoweredRailBlock self, Level level, BlockPos pos, BlockState state, RailUpdateContext context) {
+		int remaining = RailSignalSearcher.remainingPower(self, level, pos, state, true, context);
+		return remaining >= 0 ? remaining : RailSignalSearcher.remainingPower(self, level, pos, state, false, context);
+	}
+
+	private static void powerBranch(PoweredRailBlock self, Level level, BlockPos pos, BlockState sourceState, RailUpdateContext context,
+			int stepX, int stepZ, boolean forward, int remaining) {
 		MutableBlockPos cursor = context.railCursor;
-		cursor.set(pos.getX(), pos.getY(), pos.getZ());
-		BlockState previousState = sourceState;
-		int sourceShape = RailPath.railData(sourceState) & RailStateAccess.SHAPE_MASK;
-		int directFlatOrdinal = directlyPowered && (sourceShape == RailShape.EAST_WEST.ordinal() || sourceShape == RailShape.NORTH_SOUTH.ordinal())
-				? sourceShape : -1;
-		boolean directPath = directlyPowered;
-
-		for (int i = 1; i <= context.railPowerLimit; ++i) {
+		cursor.set(pos);
+		int direction = forward ? 0 : 1;
+		int step = ((RailPath.railData(sourceState) & RailStateAccess.SHAPE_MASK) << 1) | direction;
+		RailShape flatShape = stepX != 0 ? RailShape.EAST_WEST : RailShape.NORTH_SOUTH;
+		for (int i = 0; i < context.railPowerLimit; ++i) {
 			int previousY = cursor.getY();
-			BlockState state = RailPath.findNextRailState(self, world, cursor, previousState, forward, context);
-			if (state == null || RailPath.isPowered(state)) {
-				break;
+			int x = cursor.getX() + stepX;
+			int z = cursor.getZ() + stepZ;
+			int rise = RailPath.STEP_Y[step];
+			int y = previousY + rise;
+			BlockState rail = context.worldState(level, cursor.set(x, y, z));
+			if (!RailPath.isSameRailWithAxis(self, rail, flatShape)) {
+				if (rise != 0) break;
+				rail = context.worldState(level, cursor.set(x, y - 1, z));
+				if (!RailPath.isSameRailWithAxis(self, rail, flatShape)) break;
+			}
+			if (RailPath.isPowered(rail)) break;
+
+			int shape = RailPath.railData(rail) & RailStateAccess.SHAPE_MASK;
+			if (remaining > 0 && RailPath.connectsBackTo(shape, forward, cursor.getY(), previousY)) {
+				--remaining;
+			} else {
+				remaining = context.hasNeighborSignal(level, cursor) ? context.railPowerLimit : supply(self, level, cursor, rail, context);
+				if (remaining < 0) break;
 			}
 
-			boolean continuesDirectFlatPath = directFlatOrdinal >= 0 && cursor.getY() == previousY
-					&& (RailPath.railData(state) & RailStateAccess.SHAPE_MASK) == directFlatOrdinal;
-			if (!continuesDirectFlatPath) {
-				directFlatOrdinal = -1;
-			}
-			boolean continuesDirectPath = directPath
-					&& (continuesDirectFlatPath || RailPath.connectsBackTo(self, world, cursor, state, forward, previousY, previousState, context));
-			if (!continuesDirectPath) {
-				directPath = false;
-			}
-
-			if (!continuesDirectPath && !(context.hasNeighborSignal(world, cursor) ||
-					RailSignalSearcher.findPoweredRailSignalFaster(self, world, cursor, state, true, 0, context) ||
-					RailSignalSearcher.findPoweredRailSignalFaster(self, world, cursor, state, false, 0, context))) {
-				break;
-			}
-
-			context.batchWriter.queue(cursor, state, true);
-			previousState = state;
-			count++;
+			context.changeList.queue(cursor, rail, true);
+			step = (shape << 1) | direction;
 		}
-
-		return count;
-	}
-
-	private static int setRailPositionsDePower(PoweredRailBlock self, Level world, BlockPos pos, BlockState sourceState, boolean forward,
-			RailUpdateContext context) {
-		RailShape sourceShape = RailPath.railShape(sourceState);
-		int straightCount = RailSignalSearcher.countStraightRailsToDepower(self, world, pos, sourceShape, forward, context);
-		if (straightCount != RailSignalSearcher.COMPLEX_PATH) {
-			return queueStraightRailsToDepower(pos, sourceShape, forward, straightCount, context);
-		}
-		int connectedCount = RailSignalSearcher.countConnectedRailsToDepower(self, world, pos, sourceState, forward, context);
-		if (connectedCount != RailSignalSearcher.COMPLEX_PATH) {
-			return queueConnectedRailsToDepower(connectedCount, context, 0);
-		}
-
-		int count = 0;
-		MutableBlockPos cursor = context.railCursor;
-		cursor.set(pos.getX(), pos.getY(), pos.getZ());
-		BlockState previousState = sourceState;
-
-		for (int i = 1; i <= context.railPowerLimit; ++i) {
-			BlockState state = RailPath.findNextRailState(self, world, cursor, previousState, forward, context);
-			if (state == null) {
-				break;
-			}
-
-			if (!RailPath.isPowered(state) || context.hasNeighborSignal(world, cursor) ||
-					RailSignalSearcher.findPoweredRailSignalFaster(self, world, cursor, state, true, 0, context) ||
-					RailSignalSearcher.findPoweredRailSignalFaster(self, world, cursor, state, false, 0, context)) {
-				break;
-			}
-
-			context.batchWriter.queue(cursor, state, false);
-			previousState = state;
-			count++;
-		}
-
-		return count;
-	}
-
-	private static int queueConnectedRailsToDepower(int count, RailUpdateContext context, int offset) {
-		MutableBlockPos cursor = context.railCursor;
-		for (int index = 0; index < count; ++index) {
-			long position = context.connectedRailPositions[offset + index];
-			cursor.set(BlockPos.getX(position), BlockPos.getY(position), BlockPos.getZ(position));
-			context.batchWriter.queue(cursor, context.straightRailStates[offset + index], false);
-		}
-		return count;
-	}
-
-	private static int queueStraightRailsToDepower(BlockPos pos, RailShape railShape, boolean forward, int count, RailUpdateContext context) {
-		int stepIndex = (railShape.ordinal() << 1) | (forward ? 0 : 1);
-		int stepX = RailPath.STEP_X[stepIndex];
-		int stepY = RailPath.STEP_Y[stepIndex];
-		int stepZ = RailPath.STEP_Z[stepIndex];
-		MutableBlockPos cursor = context.railCursor;
-		int x = pos.getX();
-		int y = pos.getY();
-		int z = pos.getZ();
-
-		for (int index = 0; index < count; ++index) {
-			x += stepX;
-			y += stepY;
-			z += stepZ;
-			cursor.set(x, y, z);
-			context.batchWriter.queue(cursor, context.straightRailStates[index], false);
-		}
-		return count;
 	}
 }

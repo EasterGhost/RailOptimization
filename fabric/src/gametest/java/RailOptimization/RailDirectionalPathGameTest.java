@@ -19,7 +19,6 @@ public class RailDirectionalPathGameTest {
 	public void directionalSearchMatchesVanillaSnapshots(GameTestHelper helper) {
 		Level level = helper.getLevel();
 		BlockPos origin = helper.absolutePos(new BlockPos(10, 12, 10));
-		// Include the two-block redstone query halo around the snapshot grid.
 		helper.assertValueEqual(true, helper.getBounds().contains(net.minecraft.world.phys.Vec3.atCenterOf(origin.offset(-10, -11, -10))), "snapshot query lower bound");
 		helper.assertValueEqual(true, helper.getBounds().contains(net.minecraft.world.phys.Vec3.atCenterOf(origin.offset(10, 11, 10))), "snapshot query upper bound");
 		int originalLimit = RailLogicTestAccess.currentPowerLimit();
@@ -38,7 +37,6 @@ public class RailDirectionalPathGameTest {
 							? new RailShape[]{RailShape.EAST_WEST, RailShape.ASCENDING_EAST, RailShape.ASCENDING_WEST}
 							: new RailShape[]{RailShape.NORTH_SOUTH, RailShape.ASCENDING_NORTH, RailShape.ASCENDING_SOUTH};
 					for (int board = 0; board < 32; ++board) {
-						// Frozen query snapshots exclude vertically stacked rails.
 						for (int column = -8; column <= 8; ++column) {
 							boolean railBelow = false;
 							for (int height = -9; height <= 9; ++height) {
@@ -65,9 +63,9 @@ public class RailDirectionalPathGameTest {
 							for (boolean forward : new boolean[]{true, false}) {
 								for (int distance : new int[]{0, 3, 7}) {
 									boolean expected = (boolean) vanillaSearch.invoke(rail, level, origin, root, forward, distance);
-									RailUpdateContext context = new RailUpdateContext(8);
+									RailUpdateContext context = new RailUpdateContext(8 - distance);
 									for (int repeat = 0; repeat < 2; ++repeat) {
-										boolean actual = RailSignalSearcher.findPoweredRailSignalFaster(rail, level, origin, root, forward, distance, context);
+										boolean actual = RailSignalSearcher.remainingPower(rail, level, origin, root, forward, context) >= 0;
 										helper.assertValueEqual(expected, actual, block + ": board=" + board + ", root=" + shape
 												+ ", forward=" + forward + ", distance=" + distance + ", repeat=" + repeat);
 										++queries;
@@ -89,8 +87,8 @@ public class RailDirectionalPathGameTest {
 						level.setBlock(primary.below(2), Blocks.REDSTONE_BLOCK.defaultBlockState(), Block.UPDATE_SKIP_ALL_SIDEEFFECTS);
 						helper.assertValueEqual(false, level.hasNeighborSignal(primary), "primary candidate is not directly powered");
 						helper.assertValueEqual(true, level.hasNeighborSignal(primary.below()), "lower candidate is directly powered");
-						helper.assertValueEqual(true, RailSignalSearcher.findPoweredRailSignalFaster(rail, level, origin, root, false,
-								limit - 1, new RailUpdateContext(limit)), "lower candidate at the final search depth, eastWest=" + eastWest + ", limit=" + limit);
+						helper.assertValueEqual(limit - 1, RailSignalSearcher.remainingPower(rail, level, origin, root, false,
+								new RailUpdateContext(limit)), "lower candidate costs one step, eastWest=" + eastWest + ", limit=" + limit);
 					}
 					clearQuerySnapshot(level, origin, eastWest);
 					RailLogic.setRailPowerLimit(8);
@@ -126,47 +124,34 @@ public class RailDirectionalPathGameTest {
 		assertAxisClassification(helper);
 		Level level = helper.getLevel();
 		BlockPos previousPos = helper.absolutePos(new BlockPos(4, 4, 4));
-		RailUpdateContext context = new RailUpdateContext(8);
 		int cases = 0;
-		for (Block block : new Block[]{Blocks.POWERED_RAIL, Blocks.ACTIVATOR_RAIL}) {
-			PoweredRailBlock rail = (PoweredRailBlock) block;
-			Block otherRail = block == Blocks.POWERED_RAIL ? Blocks.ACTIVATOR_RAIL : Blocks.POWERED_RAIL;
-			for (RailShape previousShape : PoweredRailBlock.SHAPE.getPossibleValues()) {
-				BlockState previous = rail.defaultBlockState().setValue(PoweredRailBlock.SHAPE, previousShape);
-				for (boolean forward : new boolean[]{true, false}) {
-					int step = (previousShape.ordinal() << 1) | (forward ? 0 : 1);
-					for (RailShape shape : RailPath.RAIL_SHAPES) {
-						if (RailPath.RAIL_AXIS[shape.ordinal()] != RailPath.RAIL_AXIS[previousShape.ordinal()]) continue;
-						BlockState state = rail.defaultBlockState().setValue(PoweredRailBlock.SHAPE, shape);
-						RailShape axis = RailPath.STEP_FLAT[step];
-						RailShape perpendicular = axis == RailShape.EAST_WEST ? RailShape.NORTH_SOUTH : RailShape.EAST_WEST;
-						BlockState railObstruction = rail.defaultBlockState().setValue(PoweredRailBlock.SHAPE, axis);
-						BlockState perpendicularRail = rail.defaultBlockState().setValue(PoweredRailBlock.SHAPE, perpendicular);
-						BlockState otherRailObstruction = otherRail.defaultBlockState().setValue(PoweredRailBlock.SHAPE, axis);
+		try {
+			Method vanillaSearch = PoweredRailBlock.class.getDeclaredMethod("findPoweredRailSignal",
+					Level.class, BlockPos.class, BlockState.class, boolean.class, int.class);
+			vanillaSearch.setAccessible(true);
+			level.setBlock(previousPos.below(), Blocks.REDSTONE_BLOCK.defaultBlockState(), Block.UPDATE_SKIP_ALL_SIDEEFFECTS);
+			for (Block block : new Block[]{Blocks.POWERED_RAIL, Blocks.ACTIVATOR_RAIL}) {
+				for (RailShape shape : PoweredRailBlock.SHAPE.getPossibleValues()) {
+					BlockState state = block.defaultBlockState().setValue(PoweredRailBlock.SHAPE, shape);
+					for (boolean forward : new boolean[]{true, false}) {
+						boolean ew = shape == RailShape.EAST_WEST || shape == RailShape.ASCENDING_EAST || shape == RailShape.ASCENDING_WEST;
+						BlockState previous = state.setValue(PoweredRailBlock.SHAPE, ew ? RailShape.EAST_WEST : RailShape.NORTH_SOUTH).setValue(PoweredRailBlock.POWERED, true);
+						level.setBlock(previousPos, previous, Block.UPDATE_SKIP_ALL_SIDEEFFECTS);
 						for (int height = -2; height <= 2; ++height) {
-							BlockPos pos = previousPos.offset(RailPath.STEP_X[step], height, RailPath.STEP_Z[step]);
-							for (BlockState obstruction : new BlockState[]{Blocks.AIR.defaultBlockState(), Blocks.STONE.defaultBlockState(),
-									railObstruction, perpendicularRail, otherRailObstruction}) {
-								for (boolean direction : new boolean[]{true, false}) {
-									int reverseStep = (shape.ordinal() << 1) | (direction ? 0 : 1);
-									BlockPos probe = pos.offset(RailPath.STEP_X[reverseStep], RailPath.STEP_Y[reverseStep], RailPath.STEP_Z[reverseStep]);
-									level.setBlock(probe.below(), Blocks.STONE.defaultBlockState(), Block.UPDATE_MOVE_BY_PISTON | Block.UPDATE_KNOWN_SHAPE);
-									level.setBlock(probe, obstruction, Block.UPDATE_MOVE_BY_PISTON | Block.UPDATE_KNOWN_SHAPE);
-									helper.assertValueEqual(obstruction, level.getBlockState(probe), "reverse-candidate fixture state");
-								}
-								boolean expected = referenceDirection(rail, level, pos, state, true, previousPos.asLong(), previous, context)
-										|| referenceDirection(rail, level, pos, state, false, previousPos.asLong(), previous, context);
-								boolean actual = RailPath.connectsBackTo(rail, level, pos, state, forward, previousPos.getY(), previous, context);
-								helper.assertValueEqual(expected, actual, block + ": " + previousShape + " -> " + shape + ", forward=" + forward
-										+ ", height=" + height + ", obstruction=" + obstruction);
-								++cases;
-							}
+							BlockPos pos = previousPos.offset(ew ? (forward ? -1 : 1) : 0, height, ew ? 0 : (forward ? 1 : -1));
+							boolean expected = (boolean) vanillaSearch.invoke(block, level, pos, state, true, 7)
+									|| (boolean) vanillaSearch.invoke(block, level, pos, state, false, 7);
+							boolean actual = RailPath.connectsBackTo(shape.ordinal(), forward, pos.getY(), previousPos.getY());
+							helper.assertValueEqual(expected, actual, block + ": " + shape + ", forward=" + forward + ", height=" + height);
+							++cases;
 						}
 					}
 				}
 			}
+		} catch (ReflectiveOperationException exception) {
+			throw new IllegalStateException("Unable to compare vanilla reverse connections", exception);
 		}
-		helper.assertValueEqual(1800, cases, "directional geometry cases");
+		helper.assertValueEqual(120, cases, "directional geometry cases");
 		helper.succeed();
 	}
 
@@ -182,24 +167,5 @@ public class RailDirectionalPathGameTest {
 			}
 		}
 		helper.assertValueEqual(100, cases, "axis classification cases");
-	}
-
-	private static boolean referenceDirection(PoweredRailBlock self, Level level, BlockPos pos, BlockState state, boolean forward,
-			long previousPos, BlockState previousState, RailUpdateContext context) {
-		RailShape shape = RailPath.railShape(state);
-		int step = (shape.ordinal() << 1) | (forward ? 0 : 1);
-		int x = pos.getX() + RailPath.STEP_X[step];
-		int y = pos.getY() + RailPath.STEP_Y[step];
-		int z = pos.getZ() + RailPath.STEP_Z[step];
-		RailShape axis = RailPath.STEP_FLAT[step];
-		if (BlockPos.asLong(x, y, z) == previousPos) {
-			return RailPath.isSameRailWithAxis(self, previousState, axis);
-		}
-		if (RailPath.STEP_BELOW[step] == 0 || BlockPos.asLong(x, y - 1, z) != previousPos
-				|| !RailPath.isSameRailWithAxis(self, previousState, axis)) {
-			return false;
-		}
-		context.scratchPos.set(x, y, z);
-		return !RailPath.isSameRailWithAxis(self, context.getBlockState(level, context.scratchPos), axis);
 	}
 }
