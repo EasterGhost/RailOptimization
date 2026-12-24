@@ -72,8 +72,9 @@ final class RailNeighborSignalChecker {
 				}
 			}
 			BlockState neighborState = readChunk.getBlockState(scratchPos);
-			if (neighborState.getSignal(level, scratchPos, direction) > 0) return true;
-			if (!neighborState.isRedstoneConductor(level, scratchPos)) continue;
+			int flags = signalFlags(neighborState);
+			if ((flags & RailNeighborPolicy.NO_OUTPUT) == 0 && neighborState.getSignal(level, scratchPos, direction) > 0) return true;
+			if ((flags & RailNeighborPolicy.NO_CONDUCTION) != 0 || !neighborState.isRedstoneConductor(level, scratchPos)) continue;
 			for (Direction directDirection : DIRECT_SGN_DIR[direction.ordinal()]) {
 				int directX = neighborX + directDirection.getStepX();
 				int directY = neighborY + directDirection.getStepY();
@@ -96,6 +97,7 @@ final class RailNeighborSignalChecker {
 					}
 				}
 				BlockState directState = readChunk.getBlockState(scratchPos);
+				if ((signalFlags(directState) & RailNeighborPolicy.NO_OUTPUT) != 0) continue;
 				if (directState.getDirectSignal(level, scratchPos, directDirection) > 0) return true;
 			}
 		}
@@ -118,29 +120,32 @@ final class RailNeighborSignalChecker {
 			int neighborX = x + direction.getStepX();
 			int neighborY = y + direction.getStepY();
 			int neighborZ = z + direction.getStepZ();
-			scratchPos.set(neighborX, neighborY, neighborZ);
-			BlockState neighborState = readSection(section, adjacent, y, scratchPos);
-			if (neighborState.getSignal(level, scratchPos, direction) > 0) {
-				return true;
-			}
-			if (!neighborState.isRedstoneConductor(level, scratchPos)) {
-				continue;
-			}
+			BlockState neighborState = readSection(section, adjacent, y, neighborX, neighborY, neighborZ);
+			int flags = signalFlags(neighborState);
+			if ((flags & RailNeighborPolicy.NO_OUTPUT) == 0
+					&& neighborState.getSignal(level, scratchPos.set(neighborX, neighborY, neighborZ), direction) > 0) return true;
+			if ((flags & RailNeighborPolicy.NO_CONDUCTION) != 0
+					|| !neighborState.isRedstoneConductor(level, scratchPos.set(neighborX, neighborY, neighborZ))) continue;
 
 			for (Direction directDirection : DIRECT_SGN_DIR[direction.ordinal()]) {
-				scratchPos.set(neighborX + directDirection.getStepX(), neighborY + directDirection.getStepY(), neighborZ + directDirection.getStepZ());
-				BlockState directState = readSection(section, adjacent, y, scratchPos);
-				if (directState.getDirectSignal(level, scratchPos, directDirection) > 0) {
-					return true;
-				}
+				int directX = neighborX + directDirection.getStepX();
+				int directY = neighborY + directDirection.getStepY();
+				int directZ = neighborZ + directDirection.getStepZ();
+				BlockState directState = readSection(section, adjacent, y, directX, directY, directZ);
+				if ((signalFlags(directState) & RailNeighborPolicy.NO_OUTPUT) != 0) continue;
+				if (directState.getDirectSignal(level, scratchPos.set(directX, directY, directZ), directDirection) > 0) return true;
 			}
 		}
 		return false;
 	}
 
-	private static BlockState readSection(@Nullable LevelChunkSection section, @Nullable LevelChunkSection adjacent, int y, BlockPos pos) {
-		if (section != adjacent && (pos.getY() >> 4) != (y >> 4)) section = adjacent;
-		return section == null ? Blocks.AIR.defaultBlockState() : section.getBlockState(pos.getX() & 15, pos.getY() & 15, pos.getZ() & 15);
+	private static int signalFlags(BlockState state) {
+		return ((RailStateAccess) (Object) state).railoptimization$neighborFlags();
+	}
+
+	private static BlockState readSection(@Nullable LevelChunkSection section, @Nullable LevelChunkSection adjacent, int originY, int x, int y, int z) {
+		if (section != adjacent && (y >> 4) != (originY >> 4)) section = adjacent;
+		return section == null ? Blocks.AIR.defaultBlockState() : section.getBlockState(x & 15, y & 15, z & 15);
 	}
 
 	private static Direction[][] createDirectSignalDirections() {
