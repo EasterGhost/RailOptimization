@@ -120,7 +120,8 @@ final class RailDepowerPlanner {
 			}
 			int shape = RailPath.railData(state) & RailStateAccess.SHAPE_MASK;
 			if (index <= limit) {
-				if (shape != previousShape || RailPath.isAscending(shape) || !primary)
+				int reverseStep = (shape << 1) | (forward ? 1 : 0);
+				if (y + RailPath.STEP_Y[reverseStep] != previousY)
 					connectionChecks |= 1L << (index - 1);
 				context.pathStates[offset + index - 1] = state;
 				context.pathPositions[offset + index - 1] = cursor.asLong();
