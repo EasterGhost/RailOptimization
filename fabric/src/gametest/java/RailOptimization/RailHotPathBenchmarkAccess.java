@@ -340,12 +340,13 @@ public final class RailHotPathBenchmarkAccess {
 			this.expectedFound = expectedFound;
 			state = level.getBlockState(pos);
 			railBlock = (PoweredRailBlock) state.getBlock();
+			boolean ew = RailPath.RAIL_AXIS[RailPath.railShape(state).ordinal()] == RailPath.AXIS_EAST_WEST;
 			int stepIndex = (RailPath.railShape(state).ordinal() << 1) | (forward ? 0 : 1);
 			for (int distance = 1; distance <= powerLimit; distance++) {
 				BlockPos expectedRail = pos.offset(
-						RailPath.STEP_X[stepIndex] * distance,
+						ew ? (forward ? -distance : distance) : 0,
 						RailPath.STEP_Y[stepIndex] * distance,
-						RailPath.STEP_Z[stepIndex] * distance);
+						ew ? 0 : (forward ? distance : -distance));
 				BlockState expectedState = level.getBlockState(expectedRail);
 				require(expectedState.is(railBlock) && RailPath.isPowered(expectedState),
 						"cold-search fixture does not contain a powered rail at step " + distance);

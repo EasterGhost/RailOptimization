@@ -15,13 +15,14 @@ final class RailSignalSearcher {
 		byte axis = RailPath.RAIL_AXIS[shape];
 		int direction = forward ? 0 : 1;
 		int step = (shape << 1) | direction;
-		int stepX = RailPath.STEP_X[step];
-		int stepZ = RailPath.STEP_Z[step];
+		int stepX = axis == RailPath.AXIS_EAST_WEST ? (forward ? -1 : 1) : 0;
+		int stepZ = axis == RailPath.AXIS_NORTH_SOUTH ? (forward ? 1 : -1) : 0;
 		byte oppositeAxis = axis == RailPath.AXIS_EAST_WEST ? RailPath.AXIS_NORTH_SOUTH : RailPath.AXIS_EAST_WEST;
 		int x = pos.getX() + stepX;
-		int y = pos.getY() + RailPath.STEP_Y[step];
+		int rise = RailPath.STEP_Y[step];
+		int y = pos.getY() + rise;
 		int z = pos.getZ() + stepZ;
-		boolean checkBelow = RailPath.STEP_BELOW[step] != 0;
+		boolean checkBelow = rise == 0;
 		while (true) {
 			context.scratchPos.set(x, y, z);
 			BlockState candidate = context.getBlockState(level, context.scratchPos);
@@ -40,9 +41,10 @@ final class RailSignalSearcher {
 			if (remaining == 0) return -1;
 			step = (shape << 1) | direction;
 			x += stepX;
-			y += RailPath.STEP_Y[step];
+			rise = RailPath.STEP_Y[step];
+			y += rise;
 			z += stepZ;
-			checkBelow = RailPath.STEP_BELOW[step] != 0;
+			checkBelow = rise == 0;
 		}
 	}
 }

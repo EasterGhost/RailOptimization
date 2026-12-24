@@ -5,6 +5,7 @@ import net.minecraft.core.BlockPos.MutableBlockPos;
 import net.minecraft.world.level.Level;
 import net.minecraft.world.level.block.PoweredRailBlock;
 import net.minecraft.world.level.block.state.BlockState;
+import net.minecraft.world.level.block.state.properties.RailShape;
 
 final class RailLaneUpdater {
 	private RailLaneUpdater() {
@@ -27,9 +28,12 @@ final class RailLaneUpdater {
 				return;
 			}
 			context.changeList.queue(pos, state, true);
-			powerBranch(self, level, pos, state, context, true, remaining);
+			boolean eastWest = RailPath.RAIL_AXIS[RailPath.railData(state) & RailStateAccess.SHAPE_MASK] == RailPath.AXIS_EAST_WEST;
+			int dx = eastWest ? -1 : 0;
+			int dz = eastWest ? 0 : 1;
+			powerBranch(self, level, pos, state, context, dx, dz, true, remaining);
 			split = context.changeList.size();
-			powerBranch(self, level, pos, state, context, false, remaining);
+			powerBranch(self, level, pos, state, context, -dx, -dz, false, remaining);
 		}
 
 		context.memo.beginWalk(level);
@@ -49,17 +53,28 @@ final class RailLaneUpdater {
 	}
 
 	private static void powerBranch(PoweredRailBlock self, Level level, BlockPos pos, BlockState sourceState, RailUpdateContext context,
-			boolean forward, int remaining) {
+			int stepX, int stepZ, boolean forward, int remaining) {
 		MutableBlockPos cursor = context.railCursor;
 		cursor.set(pos);
-		BlockState previous = sourceState;
+		int direction = forward ? 0 : 1;
+		int step = ((RailPath.railData(sourceState) & RailStateAccess.SHAPE_MASK) << 1) | direction;
+		RailShape flatShape = stepX != 0 ? RailShape.EAST_WEST : RailShape.NORTH_SOUTH;
 		for (int i = 0; i < context.railPowerLimit; ++i) {
 			int previousY = cursor.getY();
-			BlockState rail = RailPath.findNextRailState(self, level, cursor, previous, forward, context);
-			if (rail == null || RailPath.isPowered(rail)) break;
+			int x = cursor.getX() + stepX;
+			int z = cursor.getZ() + stepZ;
+			int rise = RailPath.STEP_Y[step];
+			int y = previousY + rise;
+			BlockState rail = context.worldState(level, cursor.set(x, y, z));
+			if (!RailPath.isSameRailWithAxis(self, rail, flatShape)) {
+				if (rise != 0) break;
+				rail = context.worldState(level, cursor.set(x, y - 1, z));
+				if (!RailPath.isSameRailWithAxis(self, rail, flatShape)) break;
+			}
+			if (RailPath.isPowered(rail)) break;
 
-			if (remaining > 0 && ((cursor.getY() == previousY && !RailPath.isAscending(rail))
-					|| RailPath.connectsBackTo(self, level, cursor, rail, forward, previousY, previous, context))) {
+			int shape = RailPath.railData(rail) & RailStateAccess.SHAPE_MASK;
+			if (remaining > 0 && RailPath.connectsBackTo(shape, forward, cursor.getY(), previousY)) {
 				--remaining;
 			} else {
 				remaining = context.hasNeighborSignal(level, cursor) ? context.railPowerLimit : supply(self, level, cursor, rail, context);
@@ -67,7 +82,7 @@ final class RailLaneUpdater {
 			}
 
 			context.changeList.queue(cursor, rail, true);
-			previous = rail;
+			step = (shape << 1) | direction;
 		}
 	}
 }

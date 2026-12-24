@@ -12,10 +12,6 @@ final class RailChangeList {
 	private final BlockState[] targets;
 	private final boolean[] ascending;
 	private int size;
-	private int minX;
-	private int maxX;
-	private int minZ;
-	private int maxZ;
 	private boolean hasSlope;
 	private boolean vanillaRails = true;
 
@@ -27,11 +23,7 @@ final class RailChangeList {
 	}
 
 	BlockState pendingState(BlockPos pos) {
-		int x = pos.getX();
-		int z = pos.getZ();
-		if (size == 0 || x < minX || x > maxX || z < minZ || z > maxZ) {
-			return null;
-		}
+		if (size == 0) return null;
 		long position = pos.asLong();
 		for (int index = size - 1; index >= 0; --index) {
 			if (positions[index] == position) {
@@ -42,16 +34,11 @@ final class RailChangeList {
 	}
 
 	void queue(BlockPos pos, BlockState state, boolean powered) {
-		if (size == 0) {
-			minX = maxX = pos.getX();
-			minZ = maxZ = pos.getZ();
-		} else {
-			minX = Math.min(minX, pos.getX());
-			maxX = Math.max(maxX, pos.getX());
-			minZ = Math.min(minZ, pos.getZ());
-			maxZ = Math.max(maxZ, pos.getZ());
-		}
-		positions[size] = pos.asLong();
+		queue(pos.asLong(), state, powered);
+	}
+
+	void queue(long position, BlockState state, boolean powered) {
+		positions[size] = position;
 		Block block = state.getBlock();
 		vanillaRails &= block == Blocks.POWERED_RAIL || block == Blocks.ACTIVATOR_RAIL;
 		states[size] = state;
