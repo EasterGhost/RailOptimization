@@ -3,7 +3,6 @@ package RailOptimization;
 import java.util.Arrays;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.BlockPos.MutableBlockPos;
-import net.minecraft.core.SectionPos;
 import net.minecraft.server.level.FullChunkStatus;
 import net.minecraft.world.level.Level;
 import net.minecraft.world.level.block.Block;
@@ -12,6 +11,7 @@ import net.minecraft.world.level.chunk.LevelChunk;
 import net.minecraft.world.level.chunk.LevelChunkSection;
 
 final class RailBatchWriter {
+	private static final long SECTION_MASK = ~BlockPos.asLong(15, 15, 15);
 	private static final int FLAGS = Block.UPDATE_MOVE_BY_PISTON | Block.UPDATE_CLIENTS | Block.UPDATE_KNOWN_SHAPE;
 	private final RailChangeList changes;
 	private final long[] positions;
@@ -54,8 +54,8 @@ final class RailBatchWriter {
 			int previousChunkX = 0;
 			int previousChunkZ = 0;
 			for (int index = 0; index < changes.size(); ++index) {
-				cursor.set(BlockPos.getX(positions[index]), BlockPos.getY(positions[index]), BlockPos.getZ(positions[index]));
-				long key = SectionPos.asLong(cursor.getX() >> 4, cursor.getY() >> 4, cursor.getZ() >> 4);
+				long position = positions[index];
+				long key = position & SECTION_MASK;
 				int group = previousGroup;
 				if (group >= groupCount || groupKeys[group] != key) {
 					group = 0;
@@ -64,8 +64,8 @@ final class RailBatchWriter {
 					}
 				}
 				if (group == groupCount) {
-					int chunkX = cursor.getX() >> 4;
-					int chunkZ = cursor.getZ() >> 4;
+					int chunkX = BlockPos.getX(position) >> 4;
+					int chunkZ = BlockPos.getZ(position) >> 4;
 					if (previousChunk == null || previousChunkX != chunkX || previousChunkZ != chunkZ) {
 						previousChunk = level.getChunk(chunkX, chunkZ);
 						previousChunkX = chunkX;
@@ -73,7 +73,7 @@ final class RailBatchWriter {
 					}
 					groupKeys[group] = key;
 					chunks[group] = previousChunk;
-					sections[group] = previousChunk.getSection(previousChunk.getSectionIndex(cursor.getY()));
+					sections[group] = previousChunk.getSection(previousChunk.getSectionIndex(BlockPos.getY(position)));
 					FullChunkStatus status = previousChunk.getFullStatus();
 					clientUpdates[group] = status != null && status.isOrAfter(FullChunkStatus.BLOCK_TICKING);
 					first[group] = -1;
