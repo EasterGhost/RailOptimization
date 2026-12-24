@@ -43,7 +43,7 @@ public final class RailNotificationBatch implements CollectingNeighborUpdater.Ne
 	private int size;
 	private int cost;
 	private int current;
-	private int directionIndex;
+	private int shapeIndex;
 	private @Nullable BlockPos origin;
 	private @Nullable LevelChunk readChunk;
 	private int readChunkX;
@@ -70,7 +70,7 @@ public final class RailNotificationBatch implements CollectingNeighborUpdater.Ne
 		RailNotificationBatch batch = POOL.get().pollFirst();
 		if (batch == null || batch.positions.length < count * 4 + 2)
 			batch = new RailNotificationBatch(count);
-		batch.size = batch.cost = batch.current = batch.directionIndex = 0;
+		batch.size = batch.cost = batch.current = 0;
 		batch.prepareColumns(shape);
 		batch.plan(level, split, changes);
 		updater.railoptimization$enqueueBatch(batch);
@@ -170,25 +170,29 @@ public final class RailNotificationBatch implements CollectingNeighborUpdater.Ne
 		boolean skipped;
 		do {
 			int task = tasks[current];
+			long position = positions[current];
+			int x = BlockPos.getX(position);
+			int y = BlockPos.getY(position);
+			int z = BlockPos.getZ(position);
+			boolean finished;
 			if (task == PP) {
-				if (origin == null)
-					origin = BlockPos.of(positions[current]);
-				int index = directionIndex;
+				int index = shapeIndex;
 				Direction direction;
 				BlockState previous;
 				do {
 					direction = SHAPE_ORDER[index++];
-					previous = neighborState(level, probe.setWithOffset(origin, direction));
+					probe.set(x + direction.getStepX(), y + direction.getStepY(), z + direction.getStepZ());
+					previous = neighborState(level, probe);
 					skipped = (((RailStateAccess) (Object) previous).railoptimization$neighborFlags() & RailNeighborPolicy.SKIP_PP) != 0;
 				} while (skipped && index < SHAPE_ORDER.length);
-				directionIndex = index;
-				if (!skipped)
+				finished = index == SHAPE_ORDER.length;
+				shapeIndex = finished ? 0 : index;
+				if (!skipped) {
+					if (origin == null) origin = new BlockPos(x, y, z);
 					dispatchShape(level, previous, direction.getOpposite(), probe.immutable(), origin, shapes[current]);
+				}
+				if (finished) origin = null;
 			} else {
-				long position = positions[current];
-				int x = BlockPos.getX(position);
-				int y = BlockPos.getY(position);
-				int z = BlockPos.getZ(position);
 				int mask = task;
 				BlockState state;
 				do {
@@ -203,19 +207,13 @@ public final class RailNotificationBatch implements CollectingNeighborUpdater.Ne
 					state = neighborState(level, probe);
 					skipped = (((RailStateAccess) (Object) state).railoptimization$neighborFlags() & RailNeighborPolicy.SKIP_NC) != 0;
 				} while (skipped && mask != 0);
-				directionIndex = mask == 0 ? NeighborUpdater.UPDATE_ORDER.length : 0;
+				finished = mask == 0;
 				if (!skipped) {
-					if (task != SINGLE_NC)
-						tasks[current] = (byte) mask;
+					if (!finished) tasks[current] = (byte) mask;
 					NeighborUpdater.executeUpdate(level, state, probe.immutable(), source, null, false);
 				}
 			}
-			if (directionIndex == NeighborUpdater.UPDATE_ORDER.length) {
-				++current;
-				directionIndex = 0;
-				origin = null;
-			}
-			if (current == size) {
+			if (finished && ++current == size) {
 				release();
 				return false;
 			}
@@ -284,7 +282,6 @@ public final class RailNotificationBatch implements CollectingNeighborUpdater.Ne
 	private void release() {
 		readChunk = null;
 		readSection = null;
-		Arrays.fill(shapes, 0, size, null);
 		ArrayDeque<RailNotificationBatch> pool = POOL.get();
 		if (pool.size() < 4)
 			pool.addFirst(this);
@@ -297,7 +294,7 @@ public final class RailNotificationBatch implements CollectingNeighborUpdater.Ne
 		if (tasks[current] == SINGLE_NC) {
 			output.accept(source);
 		} else if (tasks[current] == PP) {
-			for (int index = directionIndex; index < SHAPE_ORDER.length; ++index)
+			for (int index = shapeIndex; index < SHAPE_ORDER.length; ++index)
 				output.accept(source.relative(SHAPE_ORDER[index]));
 		} else {
 			for (int mask = tasks[current]; mask != 0; mask &= mask - 1) {
