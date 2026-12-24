@@ -68,16 +68,25 @@ public final class RailSignalBoundaryTestCases {
 		BlockPos origin = helper.absolutePos(BlockPos.ZERO);
 		int baseX = (origin.getX() >> 4) << 4;
 		int baseZ = (origin.getZ() >> 4) << 4;
+		int boundary = level.getMinY() + 16;
 		boolean enabled = RailLogic.isOptimizationEnabled();
 		RailLogic.setOptimizationEnabled(true);
 		try {
 			for (Block railBlock : new Block[] { Blocks.POWERED_RAIL, Blocks.ACTIVATOR_RAIL }) {
 				for (boolean eastWest : new boolean[] { true, false }) {
 					for (boolean crossing : new boolean[] { false, true }) {
-						for (int y : new int[] { level.getMinY() + 1, level.getMaxY() }) {
+						for (int y : new int[] { level.getMinY() + 1, boundary - 2, boundary - 1, boundary, boundary + 1,
+								level.getMaxY() - 1, level.getMaxY() }) {
 							BlockPos rail = new BlockPos(baseX + (!eastWest && crossing ? 0 : 8), y, baseZ + (eastWest && crossing ? 0 : 8));
 							Direction side = eastWest ? Direction.NORTH : Direction.WEST;
-							BlockPos lever = rail.below().relative(side);
+							boolean above = y == level.getMaxY() - 1 || y == boundary - 1 || y == boundary - 2;
+							BlockPos conductor = above ? rail.above() : rail.below();
+							AttachFace face = y == boundary - 2 ? AttachFace.FLOOR : y == boundary + 1 ? AttachFace.CEILING : AttachFace.WALL;
+							BlockPos lever = switch (face) {
+								case FLOOR -> conductor.above();
+								case CEILING -> conductor.below();
+								case WALL -> conductor.relative(side);
+							};
 							Map<BlockPos, BlockState> saved = new LinkedHashMap<>();
 							try {
 								for (int dx = -2; dx <= 2; ++dx) {
@@ -92,9 +101,11 @@ public final class RailSignalBoundaryTestCases {
 									}
 								}
 								level.setBlock(rail.below(), Blocks.SMOOTH_STONE.defaultBlockState(), Block.UPDATE_SKIP_ALL_SIDEEFFECTS);
+								if (above)
+									level.setBlock(conductor, Blocks.SMOOTH_STONE.defaultBlockState(), Block.UPDATE_SKIP_ALL_SIDEEFFECTS);
 								level.setBlock(rail, railBlock.defaultBlockState().setValue(PoweredRailBlock.SHAPE,
 										eastWest ? RailShape.EAST_WEST : RailShape.NORTH_SOUTH), Block.UPDATE_SKIP_ALL_SIDEEFFECTS);
-								level.setBlock(lever, Blocks.LEVER.defaultBlockState().setValue(FaceAttachedHorizontalDirectionalBlock.FACE, AttachFace.WALL)
+								level.setBlock(lever, Blocks.LEVER.defaultBlockState().setValue(FaceAttachedHorizontalDirectionalBlock.FACE, face)
 										.setValue(HorizontalDirectionalBlock.FACING, side), Block.UPDATE_SKIP_ALL_SIDEEFFECTS);
 								assertSignal(helper, level, rail, false);
 								((LeverBlock) Blocks.LEVER).pull(level.getBlockState(lever), level, lever, null);

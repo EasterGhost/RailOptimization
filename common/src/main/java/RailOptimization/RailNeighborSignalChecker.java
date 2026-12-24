@@ -4,6 +4,7 @@ import net.minecraft.core.BlockPos;
 import net.minecraft.core.BlockPos.MutableBlockPos;
 import net.minecraft.core.Direction;
 import net.minecraft.world.level.Level;
+import net.minecraft.world.level.block.Blocks;
 import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.level.chunk.LevelChunk;
 import net.minecraft.world.level.chunk.LevelChunkSection;
@@ -31,11 +32,11 @@ final class RailNeighborSignalChecker {
 
 		int localX = x & 15;
 		int localZ = z & 15;
-		if (localX >= 2 && localX <= 13 && localZ >= 2 && localZ <= 13 && y >= level.getMinY() + 2 && y <= level.getMaxY() - 2) {
+		if (localX >= 2 && localX <= 13 && localZ >= 2 && localZ <= 13) {
 			return hasNeighborSignalInChunk(level, chunk, x, y, z, scratchPos, directions);
 		}
-		if (!level.isInValidBounds(scratchPos.set(x - 2, y - 2, z - 2))
-				|| !level.isInValidBounds(scratchPos.set(x + 2, y + 2, z + 2))) {
+		if (!level.isInValidBounds(scratchPos.set(x - 2, y, z - 2))
+				|| !level.isInValidBounds(scratchPos.set(x + 2, y, z + 2))) {
 			return level.hasNeighborSignal(scratchPos.set(x, y, z));
 		}
 		return hasNeighborSignalInWindow(level, chunk, chunkX, chunkZ, x, y, z, scratchPos, directions);
@@ -105,14 +106,20 @@ final class RailNeighborSignalChecker {
 	private static boolean hasNeighborSignalInChunk(Level level, LevelChunk chunk, int x, int y, int z, MutableBlockPos scratchPos,
 			Direction[] directions) {
 		int localY = y & 15;
-		LevelChunkSection section = localY >= 2 && localY <= 13 ? chunk.getSection(chunk.getSectionIndex(y)) : null;
+		LevelChunkSection[] sections = chunk.getSections();
+		int index = chunk.getSectionIndex(y);
+		LevelChunkSection section = index >= 0 && index < sections.length ? sections[index] : null;
+		LevelChunkSection adjacent = section;
+		if (localY < 2 || localY > 13) {
+			int next = index + (localY < 2 ? -1 : 1);
+			adjacent = next >= 0 && next < sections.length ? sections[next] : null;
+		}
 		for (Direction direction : directions) {
 			int neighborX = x + direction.getStepX();
 			int neighborY = y + direction.getStepY();
 			int neighborZ = z + direction.getStepZ();
 			scratchPos.set(neighborX, neighborY, neighborZ);
-			BlockState neighborState = section == null ? chunk.getBlockState(scratchPos)
-					: section.getBlockState(neighborX & 15, neighborY & 15, neighborZ & 15);
+			BlockState neighborState = readSection(section, adjacent, y, scratchPos);
 			if (neighborState.getSignal(level, scratchPos, direction) > 0) {
 				return true;
 			}
@@ -122,14 +129,18 @@ final class RailNeighborSignalChecker {
 
 			for (Direction directDirection : DIRECT_SGN_DIR[direction.ordinal()]) {
 				scratchPos.set(neighborX + directDirection.getStepX(), neighborY + directDirection.getStepY(), neighborZ + directDirection.getStepZ());
-				BlockState directState = section == null ? chunk.getBlockState(scratchPos)
-					: section.getBlockState(scratchPos.getX() & 15, scratchPos.getY() & 15, scratchPos.getZ() & 15);
+				BlockState directState = readSection(section, adjacent, y, scratchPos);
 				if (directState.getDirectSignal(level, scratchPos, directDirection) > 0) {
 					return true;
 				}
 			}
 		}
 		return false;
+	}
+
+	private static BlockState readSection(@Nullable LevelChunkSection section, @Nullable LevelChunkSection adjacent, int y, BlockPos pos) {
+		if (section != adjacent && (pos.getY() >> 4) != (y >> 4)) section = adjacent;
+		return section == null ? Blocks.AIR.defaultBlockState() : section.getBlockState(pos.getX() & 15, pos.getY() & 15, pos.getZ() & 15);
 	}
 
 	private static Direction[][] createDirectSignalDirections() {
