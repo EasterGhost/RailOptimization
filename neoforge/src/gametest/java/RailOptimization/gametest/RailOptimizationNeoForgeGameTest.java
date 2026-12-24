@@ -60,6 +60,11 @@ public final class RailOptimizationNeoForgeGameTest {
 				helper -> RailShulkerBoxTestCases.openingBreaksConduction(helper, pos -> {}));
 		Holder<TestEnvironmentDefinition<?>> batchEnvironment = event.registerEnvironment(id("batch_write"));
 		Identifier batchStructure = id("batch_write_empty");
+		for (var layout : RailZeroTickTestCases.Layout.values()) {
+			String name = "zero_tick_" + layout.name().toLowerCase(java.util.Locale.ROOT);
+			registerTest(event, event.registerEnvironment(id(name)), name, batchStructure, 60,
+					helper -> RailZeroTickTestCases.run(helper, layout, pos -> {}));
+		}
 		registerTest(event, batchEnvironment, "batch_uphill_observer", batchStructure, 280,
 				helper -> RailNotificationBatchTestCases.uphillObserverWins(helper, pos -> {}));
 		registerTest(event, batchEnvironment, "batch_lower_supply", batchStructure, 100, RailBatchWriteTestCases::lowerSupplySurvivesUpperCutoff);
