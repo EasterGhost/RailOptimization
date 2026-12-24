@@ -198,7 +198,8 @@ public final class RailNotificationBatchTestCases {
 				for (RailNotificationBatch batch : batches) {
 					helper.assertTrue(field(RailNotificationBatch.class, "origin").get(batch) == null
 							&& field(RailNotificationBatch.class, "readChunk").get(batch) == null
-							&& field(RailNotificationBatch.class, "readSection").get(batch) == null,
+							&& field(RailNotificationBatch.class, "readSection").get(batch) == null
+							&& field(RailNotificationBatch.class, "previousSection").get(batch) == null,
 							Component.literal("Completed batch retained dispatch position or chunk"));
 				}
 			}
@@ -232,8 +233,14 @@ public final class RailNotificationBatchTestCases {
 					BlockState expected = level.getChunkAt(probe).getBlockState(probe);
 					helper.assertTrue(read.invoke(batch, level, probe) == expected, Component.literal("NC read differs after section/chunk transition"));
 				}
-				BlockState expected = level.getChunkAt(pos).getBlockState(pos);
-				helper.assertTrue(read.invoke(batch, level, pos) == expected, Component.literal("NC read retained a stale section or state"));
+				helper.assertTrue(read.invoke(batch, level, pos) == state, Component.literal("NC read retained a stale section or state"));
+				read.invoke(batch, level, pos.above());
+				BlockState replacement = state.isAir() ? Blocks.GLASS.defaultBlockState() : Blocks.AIR.defaultBlockState();
+				level.setBlock(pos, replacement, Block.UPDATE_SKIP_ALL_SIDEEFFECTS);
+				helper.assertTrue(read.invoke(batch, level, pos) == replacement, Component.literal("Returning to the previous section retained stale state"));
+				read.invoke(batch, level, pos.above());
+				read.invoke(batch, level, pos.east().above());
+				helper.assertTrue(read.invoke(batch, level, pos.east()) == state, Component.literal("Reused the previous chunk's section"));
 			}
 		} finally {
 			for (int index = 0; index < probes.length; ++index) {

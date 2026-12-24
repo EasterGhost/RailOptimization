@@ -49,6 +49,8 @@ public final class RailNotificationBatch implements CollectingNeighborUpdater.Ne
 	private int readChunkZ;
 	private @Nullable LevelChunkSection readSection;
 	private int readSectionY;
+	private @Nullable LevelChunkSection previousSection;
+	private int previousSectionY;
 	private boolean eastWest;
 
 	private RailNotificationBatch(int railCount) {
@@ -219,18 +221,34 @@ public final class RailNotificationBatch implements CollectingNeighborUpdater.Ne
 		int sectionY = y >> 4;
 		LevelChunkSection section = readSection;
 		if (section == null || chunkX != readChunkX || chunkZ != readChunkZ || sectionY != readSectionY) {
-			if (!level.isInValidBounds(pos))
-				return level.getBlockState(pos);
-			LevelChunk chunk = readChunk;
-			if (chunk == null || chunkX != readChunkX || chunkZ != readChunkZ) {
-				readChunk = chunk = level.getChunk(chunkX, chunkZ);
-				readChunkX = chunkX;
-				readChunkZ = chunkZ;
-			}
-			readSection = section = chunk.getSection(chunk.getSectionIndex(y));
-			readSectionY = sectionY;
+			section = switchSection(level, pos, chunkX, chunkZ, sectionY);
+			if (section == null) return Blocks.VOID_AIR.defaultBlockState();
 		}
 		return section.hasOnlyAir() ? Blocks.AIR.defaultBlockState() : section.getBlockState(x & 15, y & 15, z & 15);
+	}
+
+	@SuppressWarnings("null")
+	private @Nullable LevelChunkSection switchSection(Level level, BlockPos pos, int chunkX, int chunkZ, int sectionY) {
+		LevelChunk chunk = readChunk;
+		LevelChunkSection section;
+		if (chunk == null || chunkX != readChunkX || chunkZ != readChunkZ) {
+			if (!level.isInValidBounds(pos)) return null;
+			readChunk = chunk = level.getChunk(chunkX, chunkZ);
+			readChunkX = chunkX;
+			readChunkZ = chunkZ;
+			previousSection = null;
+			section = chunk.getSection(chunk.getSectionIndex(pos.getY()));
+		} else {
+			section = previousSection;
+			if (section == null || sectionY != previousSectionY) {
+				if (!level.isInsideBuildHeight(pos.getY())) return null;
+				section = chunk.getSection(chunk.getSectionIndex(pos.getY()));
+			}
+			previousSection = readSection;
+			previousSectionY = readSectionY;
+		}
+		readSectionY = sectionY;
+		return readSection = section;
 	}
 
 	private static void dispatchShape(Level level, BlockState previous, Direction from, BlockPos target, BlockPos origin, BlockState rail) {
@@ -270,6 +288,7 @@ public final class RailNotificationBatch implements CollectingNeighborUpdater.Ne
 	private void release() {
 		readChunk = null;
 		readSection = null;
+		previousSection = null;
 		ArrayDeque<RailNotificationBatch> pool = POOL.get();
 		if (pool.size() < 4)
 			pool.addFirst(this);
