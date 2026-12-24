@@ -44,6 +44,8 @@ public final class RailNotificationBatch implements CollectingNeighborUpdater.Ne
 	private int current;
 	private int shapeIndex;
 	private @Nullable BlockPos origin;
+	private @Nullable BlockPos neighborPos;
+	private @Nullable BlockState neighborSnapshot;
 	private @Nullable LevelChunk readChunk;
 	private int readChunkX;
 	private int readChunkZ;
@@ -205,7 +207,11 @@ public final class RailNotificationBatch implements CollectingNeighborUpdater.Ne
 				finished = mask == 0;
 				if (!skipped) {
 					if (!finished) tasks[current] = (byte) mask;
-					NeighborUpdater.executeUpdate(level, state, new BlockPos(nx, ny, nz), source, null, false);
+					BlockPos target = new BlockPos(nx, ny, nz);
+					neighborPos = target;
+					neighborSnapshot = state;
+					NeighborUpdater.executeUpdate(level, state, target, source, null, false);
+					neighborPos = null;
 				}
 			}
 			if (finished && ++current == size) {
@@ -213,6 +219,12 @@ public final class RailNotificationBatch implements CollectingNeighborUpdater.Ne
 				return false;
 			}
 		} while (skipped);
+		return true;
+	}
+
+	public boolean consumeNeighbor(BlockPos pos, BlockState state) {
+		if (neighborPos != pos || neighborSnapshot != state) return false;
+		neighborPos = null;
 		return true;
 	}
 
@@ -291,6 +303,7 @@ public final class RailNotificationBatch implements CollectingNeighborUpdater.Ne
 	}
 
 	private void release() {
+		neighborSnapshot = null;
 		readChunk = null;
 		readSection = null;
 		previousSection = null;

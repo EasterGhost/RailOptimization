@@ -199,6 +199,24 @@ public class RailSupportCacheGameTest {
 		});
 	}
 
+	@SuppressWarnings("null")
+	@GameTest(environment = "railoptimization-gametest:serial_209", structure = STRUCTURE, maxTicks = 1)
+	public void staleRailNotificationPreservesReplacement(GameTestHelper helper) {
+		isolated(helper, level -> {
+			BlockPos pos = helper.absolutePos(RAIL);
+			RailLogicTestAccess.forceOptimizedAt(pos);
+			for (Block rail : new Block[]{Blocks.POWERED_RAIL, Blocks.ACTIVATOR_RAIL}) {
+				put(level, pos.below(), Blocks.GLASS);
+				put(level, pos, rail);
+				BlockState snapshot = level.getBlockState(pos);
+				put(level, pos, Blocks.SMOOTH_STONE);
+				put(level, pos.below(), Blocks.AIR);
+				level.neighborChanged(snapshot, pos, rail, null, false);
+				helper.assertBlockPresent(Blocks.SMOOTH_STONE, RAIL);
+			}
+		});
+	}
+
 	private static void isolated(GameTestHelper helper, Consumer<Level> test) {
 		ThreadLocal<?> caches = caches();
 		caches.remove();

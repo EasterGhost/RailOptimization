@@ -4,7 +4,7 @@ import net.minecraft.world.level.block.PoweredRailBlock;
 import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.level.block.state.properties.RailShape;
 
-final class RailPath {
+public final class RailPath {
 	static final byte AXIS_EAST_WEST = 1;
 	static final byte AXIS_NORTH_SOUTH = 2;
 	static final RailShape[] RAIL_SHAPES = RailShape.values();
@@ -53,7 +53,7 @@ final class RailPath {
 		return state.is(self) && !isMismatchedRailAxis(expectedShape, railData(state) & RailStateAccess.SHAPE_MASK);
 	}
 
-	static RailShape railShape(BlockState state) {
+	public static RailShape railShape(BlockState state) {
 		return RAIL_SHAPES[railData(state) & RailStateAccess.SHAPE_MASK];
 	}
 
