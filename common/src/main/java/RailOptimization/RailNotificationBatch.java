@@ -61,31 +61,26 @@ public final class RailNotificationBatch implements CollectingNeighborUpdater.Ne
 		columnMask = seen.length - 1;
 	}
 
-	static boolean tryNotify(Level level, RailShape shape, int firstCount, int secondCount, RailChangeList changes) {
+	static boolean tryNotify(Level level, RailShape shape, int split, RailChangeList changes) {
 		RailNeighborBatchAccess updater = (RailNeighborBatchAccess) level.neighborUpdater;
 		int count = changes.size();
-		if (!updater.railoptimization$canBatch(count * 9 + 2) || level.enabledFeatures().contains(FeatureFlags.REDSTONE_EXPERIMENTS)) {
+		if (!changes.onlyVanillaRails() || !updater.railoptimization$canBatch(count * 9 + 2) || level.enabledFeatures().contains(FeatureFlags.REDSTONE_EXPERIMENTS)) {
 			return false;
-		}
-		for (int index = 0; index < count; ++index) {
-			Block block = changes.state(index).getBlock();
-			if (block != Blocks.POWERED_RAIL && block != Blocks.ACTIVATOR_RAIL)
-				return false;
 		}
 		RailNotificationBatch batch = POOL.get().pollFirst();
 		if (batch == null || batch.positions.length < count * 4 + 2)
 			batch = new RailNotificationBatch(count);
 		batch.size = batch.cost = batch.current = batch.directionIndex = 0;
 		batch.prepareColumns(shape);
-		batch.plan(level, firstCount, secondCount, changes);
+		batch.plan(level, split, changes);
 		updater.railoptimization$enqueueBatch(batch);
 		return true;
 	}
 
-	private void plan(Level level, int firstCount, int secondCount, RailChangeList changes) {
-		int secondStart = firstCount + 1;
-		int secondEnd = firstCount + secondCount;
-		boolean endpoint = !changes.hasSlope() && firstCount == 0 && secondCount > 0;
+	private void plan(Level level, int split, RailChangeList changes) {
+		int firstCount = split - 1;
+		int secondEnd = changes.size() - 1;
+		boolean endpoint = changes.isFlatSourceAtFirstEnd(split);
 		source = changes.state(0).getBlock();
 		long sourcePosition = changes.position(0);
 		if (eastWest) {
@@ -93,12 +88,12 @@ public final class RailNotificationBatch implements CollectingNeighborUpdater.Ne
 				rail(level, changes, index);
 			if (endpoint)
 				single(sourcePosition, Direction.WEST);
-			for (int index = secondEnd; index >= secondStart; --index)
+			for (int index = secondEnd; index >= split; --index)
 				rail(level, changes, index);
 			appendNeighbors(level, sourcePosition, endpoint ? Direction.WEST : null);
 		} else {
 			appendNeighbors(level, sourcePosition, endpoint ? Direction.SOUTH : null);
-			branch(level, changes, secondStart, secondEnd);
+			branch(level, changes, split, secondEnd);
 			if (endpoint)
 				single(sourcePosition, Direction.SOUTH);
 			branch(level, changes, 1, firstCount);

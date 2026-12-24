@@ -25,7 +25,7 @@ public final class RailSupportCache {
 
 	public static boolean shouldBeRemoved(BlockPos pos, Level level, RailShape shape) {
 		Cache cache = CACHE.get();
-		RailNotificationBatch batch = level.neighborUpdater instanceof RailNeighborBatchAccess access ? access.railoptimization$currentBatch() : null;
+		RailNotificationBatch batch = ((RailNeighborBatchAccess) level.neighborUpdater).railoptimization$currentBatch();
 		if (batch == null && cache.writeDepth == 0 && (cache.level != level || cache.observedEpoch != cache.epoch.get()))
 			refresh(cache, level);
 		int x = pos.getX();
@@ -77,6 +77,10 @@ public final class RailSupportCache {
 		}
 		cache.observedEpoch = cache.epoch.get();
 		cache.invalidate();
+	}
+
+	static boolean isWriting() {
+		return CACHE.get().writeDepth != 0;
 	}
 
 	static void beginLaneWrite() {

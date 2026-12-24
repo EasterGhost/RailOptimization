@@ -58,6 +58,7 @@ public final class RailOptimizationNeoForgeGameTest {
 		registerTest(event, chunkEdgesEnvironment, "signal_chunk_edge_switches", RailSignalBoundaryTestCases::chunkEdgesAndCornersMatchVanilla);
 		Holder<TestEnvironmentDefinition<?>> batchEnvironment = event.registerEnvironment(id("batch_write"));
 		Identifier batchStructure = id("batch_write_empty");
+		registerTest(event, batchEnvironment, "batch_lower_supply", batchStructure, 100, RailBatchWriteTestCases::lowerSupplySurvivesUpperCutoff);
 		registerTest(event, batchEnvironment, "batch_real_lever", batchStructure, 100, RailBatchWriteTestCases::realLeverUsesMultiRailBatchesAndHonorsLimit);
 		registerTest(event, batchEnvironment, "batch_extended_lever", id("batch_line_empty"), 100,
 				RailBatchWriteTestCases::extendedRangeLeverUsesMultiRailBatchesAndHonorsLimit);

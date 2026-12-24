@@ -19,7 +19,6 @@ public class RailDirectionalPathGameTest {
 	public void directionalSearchMatchesVanillaSnapshots(GameTestHelper helper) {
 		Level level = helper.getLevel();
 		BlockPos origin = helper.absolutePos(new BlockPos(10, 12, 10));
-		// Include the two-block redstone query halo around the snapshot grid.
 		helper.assertValueEqual(true, helper.getBounds().contains(net.minecraft.world.phys.Vec3.atCenterOf(origin.offset(-10, -11, -10))), "snapshot query lower bound");
 		helper.assertValueEqual(true, helper.getBounds().contains(net.minecraft.world.phys.Vec3.atCenterOf(origin.offset(10, 11, 10))), "snapshot query upper bound");
 		int originalLimit = RailLogicTestAccess.currentPowerLimit();
@@ -38,7 +37,6 @@ public class RailDirectionalPathGameTest {
 							? new RailShape[]{RailShape.EAST_WEST, RailShape.ASCENDING_EAST, RailShape.ASCENDING_WEST}
 							: new RailShape[]{RailShape.NORTH_SOUTH, RailShape.ASCENDING_NORTH, RailShape.ASCENDING_SOUTH};
 					for (int board = 0; board < 32; ++board) {
-						// Frozen query snapshots exclude vertically stacked rails.
 						for (int column = -8; column <= 8; ++column) {
 							boolean railBelow = false;
 							for (int height = -9; height <= 9; ++height) {
@@ -65,9 +63,9 @@ public class RailDirectionalPathGameTest {
 							for (boolean forward : new boolean[]{true, false}) {
 								for (int distance : new int[]{0, 3, 7}) {
 									boolean expected = (boolean) vanillaSearch.invoke(rail, level, origin, root, forward, distance);
-									RailUpdateContext context = new RailUpdateContext(8);
+									RailUpdateContext context = new RailUpdateContext(8 - distance);
 									for (int repeat = 0; repeat < 2; ++repeat) {
-										boolean actual = RailSignalSearcher.findPoweredRailSignalFaster(rail, level, origin, root, forward, distance, context);
+										boolean actual = RailSignalSearcher.remainingPower(rail, level, origin, root, forward, context) >= 0;
 										helper.assertValueEqual(expected, actual, block + ": board=" + board + ", root=" + shape
 												+ ", forward=" + forward + ", distance=" + distance + ", repeat=" + repeat);
 										++queries;
@@ -89,8 +87,8 @@ public class RailDirectionalPathGameTest {
 						level.setBlock(primary.below(2), Blocks.REDSTONE_BLOCK.defaultBlockState(), Block.UPDATE_SKIP_ALL_SIDEEFFECTS);
 						helper.assertValueEqual(false, level.hasNeighborSignal(primary), "primary candidate is not directly powered");
 						helper.assertValueEqual(true, level.hasNeighborSignal(primary.below()), "lower candidate is directly powered");
-						helper.assertValueEqual(true, RailSignalSearcher.findPoweredRailSignalFaster(rail, level, origin, root, false,
-								limit - 1, new RailUpdateContext(limit)), "lower candidate at the final search depth, eastWest=" + eastWest + ", limit=" + limit);
+						helper.assertValueEqual(limit - 1, RailSignalSearcher.remainingPower(rail, level, origin, root, false,
+								new RailUpdateContext(limit)), "lower candidate costs one step, eastWest=" + eastWest + ", limit=" + limit);
 					}
 					clearQuerySnapshot(level, origin, eastWest);
 					RailLogic.setRailPowerLimit(8);

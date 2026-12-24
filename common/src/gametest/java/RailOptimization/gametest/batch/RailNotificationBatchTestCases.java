@@ -32,8 +32,8 @@ public final class RailNotificationBatchTestCases {
 			changesConstructor.setAccessible(true);
 			Constructor<?> constructor = type.getDeclaredConstructor(int.class);
 			constructor.setAccessible(true);
-			Method add = method(changesType, "add", BlockPos.class, BlockState.class, BlockState.class);
-			Method plan = method(type, "plan", Level.class, int.class, int.class, changesType);
+			Method add = method(changesType, "queue", BlockPos.class, BlockState.class, boolean.class);
+			Method plan = method(type, "plan", Level.class, int.class, changesType);
 			Method prepare = method(type, "prepareColumns", RailShape.class);
 			Object indexed = constructor.newInstance(129);
 			int cases = 0;
@@ -57,13 +57,13 @@ public final class RailNotificationBatchTestCases {
 									states[index] = (activator ? Blocks.ACTIVATOR_RAIL : Blocks.POWERED_RAIL).defaultBlockState()
 											.setValue(PoweredRailBlock.SHAPE, railShape).setValue(PoweredRailBlock.POWERED, (geometry & 1) != 0);
 									targets[index] = states[index].cycle(PoweredRailBlock.POWERED);
-									add.invoke(changes, positions[index], states[index], targets[index]);
+									add.invoke(changes, positions[index], states[index], targets[index].getValue(PoweredRailBlock.POWERED));
 								}
 								ReferencePlan reference = new ReferencePlan(eastWest, first, limit, positions, states, targets);
 								field(type, "size").setInt(indexed, 0);
 								field(type, "cost").setInt(indexed, 0);
 								prepare.invoke(indexed, shape);
-								plan.invoke(indexed, helper.getLevel(), first, limit, changes);
+								plan.invoke(indexed, helper.getLevel(), first + 1, changes);
 								int size = reference.notifications.size();
 								helper.assertTrue(size == field(type, "size").getInt(indexed) && reference.cost == field(type, "cost").getInt(indexed),
 										Component.literal("Planner size/cost mismatch"));
@@ -186,14 +186,14 @@ public final class RailNotificationBatchTestCases {
 			changesConstructor.setAccessible(true);
 			Object changes = changesConstructor.newInstance(1);
 			BlockState previous = Blocks.POWERED_RAIL.defaultBlockState();
-			method(changesType, "add", BlockPos.class, BlockState.class, BlockState.class)
-					.invoke(changes, pos, previous, previous.setValue(PoweredRailBlock.POWERED, true));
+			method(changesType, "queue", BlockPos.class, BlockState.class, boolean.class)
+					.invoke(changes, pos, previous, true);
 			Constructor<RailNotificationBatch> constructor = RailNotificationBatch.class.getDeclaredConstructor(int.class);
 			constructor.setAccessible(true);
 			RailNotificationBatch batch = constructor.newInstance(1);
 			method(RailNotificationBatch.class, "prepareColumns", RailShape.class).invoke(batch, RailShape.NORTH_SOUTH);
-			method(RailNotificationBatch.class, "plan", Level.class, int.class, int.class, changesType)
-					.invoke(batch, level, 0, 0, changes);
+			method(RailNotificationBatch.class, "plan", Level.class, int.class, changesType)
+					.invoke(batch, level, 1, changes);
 			return batch;
 		} catch (ReflectiveOperationException failure) {
 			throw new IllegalStateException(failure);

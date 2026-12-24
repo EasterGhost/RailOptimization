@@ -5,24 +5,15 @@ import net.minecraft.world.level.Level;
 import net.minecraft.world.level.block.Block;
 import net.minecraft.world.level.block.PoweredRailBlock;
 import net.minecraft.world.level.block.state.BlockState;
-import net.minecraft.world.level.block.state.properties.RailShape;
-
-import org.jspecify.annotations.NonNull;
-
-import RailOptimization.config.RailOptimizationConfig;
 
 public final class RailLogic {
-	static final byte CHECKED_UNKNOWN = 0;
-	static final byte CHECKED_BLOCKED = 1;
-	static final byte CHECKED_POWERED = 2;
-
 	private static volatile int railPowerLimit = 8;
 	private static volatile boolean optimizationEnabled = true;
 	private static volatile Block lastReusableMemoSource;
 
 	private static final class ContextPool {
 		RailUpdateContext context;
-		int walkDepth;
+		boolean busy;
 	}
 
 	private static final ThreadLocal<ContextPool> CONTEXT_POOL = ThreadLocal.withInitial(ContextPool::new);
@@ -30,16 +21,15 @@ public final class RailLogic {
 	private RailLogic() {
 	}
 
-	private static RailUpdateContext newUpdateContext() {
-		ContextPool pool = CONTEXT_POOL.get();
-		if (pool.walkDepth > 0) {
-			return new RailUpdateContext(railPowerLimit);
+	private static RailUpdateContext acquire(ContextPool pool, int limit) {
+		if (pool.busy) {
+			return new RailUpdateContext(limit);
 		}
 
-		pool.walkDepth = 1;
+		pool.busy = true;
 		RailUpdateContext context = pool.context;
-		if (context == null || context.railPowerLimit != railPowerLimit) {
-			context = new RailUpdateContext(railPowerLimit);
+		if (context == null || context.railPowerLimit != limit) {
+			context = new RailUpdateContext(limit);
 			pool.context = context;
 		} else {
 			context.reset();
@@ -47,15 +37,8 @@ public final class RailLogic {
 		return context;
 	}
 
-	private static void releaseUpdateContext(RailUpdateContext context) {
-		ContextPool pool = CONTEXT_POOL.get();
-		if (context == pool.context) {
-			pool.walkDepth = 0;
-		}
-	}
-
 	public static void setRailPowerLimit(int powerLimit) {
-		railPowerLimit = RailOptimizationConfig.normalizePowerLimit(powerLimit);
+		railPowerLimit = powerLimit;
 	}
 
 	public static boolean isOptimizationEnabled() {
@@ -70,11 +53,18 @@ public final class RailLogic {
 		if (!optimizationEnabled) {
 			return false;
 		}
+		int limit = railPowerLimit;
 		boolean currentlyPowered = RailPath.isPowered(state);
-		if (canReuseConfirmedState(self, sourceBlock, level, pos.asLong(), railPowerLimit, currentlyPowered)) {
+		if (canReuseConfirmedState(self, sourceBlock, level, pos.asLong(), limit, currentlyPowered)) {
 			return true;
 		}
-		customUpdateStateWithCurrentPowerLimit(self, state, level, pos, currentlyPowered);
+		ContextPool pool = CONTEXT_POOL.get();
+		RailUpdateContext context = acquire(pool, limit);
+		try {
+			RailLaneUpdater.update(self, level, pos, state, currentlyPowered, context);
+		} finally {
+			if (context == pool.context) pool.busy = false;
+		}
 		return true;
 	}
 
@@ -88,48 +78,5 @@ public final class RailLogic {
 			lastReusableMemoSource = sourceBlock;
 		}
 		return RailUpdateMemo.isConfirmed(level, position, powerLimit, currentPowered);
-	}
-
-	private static void customUpdateStateWithCurrentPowerLimit(PoweredRailBlock self, BlockState state, Level level, @NonNull BlockPos pos,
-			boolean currentlyPowered) {
-		RailUpdateContext context = newUpdateContext();
-		try {
-			boolean directlyPowered = context.hasNeighborSignal(level, pos);
-			if (currentlyPowered && directlyPowered) {
-				return;
-			}
-
-			RailShape railShape = RailPath.railShape(state);
-			if (currentlyPowered) {
-				int plan = RailDepowerPlanner.findSupplyOrPlan(self, level, pos, state, context);
-				if (plan == RailDepowerPlanner.KEEP_POWERED) {
-					context.memo.bindLevel(level);
-					context.memo.confirm(pos, true, context.railPowerLimit);
-					return;
-				}
-				if (plan >= 0) {
-					RailLaneUpdater.dePowerLane(self, level, pos, state, railShape, context, plan >>> 8, plan & 255);
-					return;
-				}
-			}
-			boolean shouldBePowered = directlyPowered;
-			if (!shouldBePowered) {
-				shouldBePowered = RailSignalSearcher.findPoweredRailSignalFaster(self, level, pos, state, true, 0, context)
-						|| RailSignalSearcher.findPoweredRailSignalFaster(self, level, pos, state, false, 0, context);
-			}
-
-			if (shouldBePowered != currentlyPowered) {
-				if (shouldBePowered) {
-					RailLaneUpdater.powerLane(self, level, pos, state, railShape, context, directlyPowered);
-				} else {
-					RailLaneUpdater.dePowerLane(self, level, pos, state, railShape, context, -1, -1);
-				}
-			} else {
-				context.memo.bindLevel(level);
-				context.memo.confirm(pos, currentlyPowered, context.railPowerLimit);
-			}
-		} finally {
-			releaseUpdateContext(context);
-		}
 	}
 }

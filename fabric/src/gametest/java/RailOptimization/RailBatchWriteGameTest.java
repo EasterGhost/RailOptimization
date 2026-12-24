@@ -9,6 +9,11 @@ import net.minecraft.gametest.framework.GameTestHelper;
 
 public final class RailBatchWriteGameTest {
 	@GameTest(environment = "railoptimization-gametest:serial_batch_write", structure = "railoptimization-gametest:batch_write_empty", maxTicks = 100, padding = 60)
+	public void lowerSupplySurvivesUpperCutoff(GameTestHelper helper) {
+		RailBatchWriteTestCases.lowerSupplySurvivesUpperCutoff(helper);
+	}
+
+	@GameTest(environment = "railoptimization-gametest:serial_batch_write", structure = "railoptimization-gametest:batch_write_empty", maxTicks = 100, padding = 60)
 	public void realLeverUsesMultiRailBatchesAndHonorsLimit(GameTestHelper helper) {
 		RailBatchWriteTestCases.realLeverUsesMultiRailBatchesAndHonorsLimit(helper);
 	}

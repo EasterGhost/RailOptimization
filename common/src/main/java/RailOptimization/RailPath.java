@@ -72,10 +72,6 @@ final class RailPath {
 		stepBelow[index] = (byte) (below ? 1 : 0);
 	}
 
-	static boolean isAscending(RailShape railShape) {
-		return RAIL_ASCENDING[railShape.ordinal()];
-	}
-
 	static boolean isAscending(BlockState state) {
 		return RAIL_ASCENDING[railData(state) & RailStateAccess.SHAPE_MASK];
 	}
@@ -101,7 +97,7 @@ final class RailPath {
 		RailShape flatShape = STEP_FLAT[stepIndex];
 
 		scratchPos.set(nextX, nextY, nextZ);
-		BlockState nextState = context.getBlockState(level, scratchPos);
+		BlockState nextState = context.worldState(level, scratchPos);
 		if (isSameRailWithAxis(self, nextState, flatShape)) {
 			railPos.set(scratchPos);
 			return nextState;
@@ -112,7 +108,7 @@ final class RailPath {
 		}
 
 		scratchPos.set(nextX, nextY - 1, nextZ);
-		nextState = context.getBlockState(level, scratchPos);
+		nextState = context.worldState(level, scratchPos);
 		if (isSameRailWithAxis(self, nextState, flatShape)) {
 			railPos.set(scratchPos);
 			return nextState;
@@ -136,19 +132,11 @@ final class RailPath {
 		}
 
 		context.scratchPos.set(railPos.getX() + STEP_X[stepIndex], nextY, railPos.getZ() + STEP_Z[stepIndex]);
-		return !isSameRailWithAxis(self, context.getBlockState(level, context.scratchPos), flatShape);
+		return !isSameRailWithAxis(self, context.worldState(level, context.scratchPos), flatShape);
 	}
 
 	static boolean isSameRailWithAxis(PoweredRailBlock self, BlockState state, RailShape expectedShape) {
 		return state.is(self) && !isMismatchedRailAxis(expectedShape, railData(state) & RailStateAccess.SHAPE_MASK);
-	}
-
-	static boolean isPoweredRailWithAxis(PoweredRailBlock self, BlockState state, RailShape expectedShape) {
-		if (!state.is(self)) {
-			return false;
-		}
-		int railData = railData(state);
-		return !isMismatchedRailAxis(expectedShape, railData & RailStateAccess.SHAPE_MASK) && (railData & RailStateAccess.POWERED_MASK) != 0;
 	}
 
 	static RailShape railShape(BlockState state) {

@@ -1,7 +1,5 @@
 package RailOptimization;
 
-import org.jspecify.annotations.NonNull;
-
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.BlockPos.MutableBlockPos;
 import net.minecraft.core.Direction;
@@ -13,53 +11,52 @@ import net.minecraft.world.level.block.state.properties.RailShape;
 import net.minecraft.world.level.chunk.LevelChunk;
 
 final class RailDepowerPlanner {
-	static final int NEEDS_GENERAL_QUERY = -1;
-	static final int KEEP_POWERED = -2;
+	private static final int SUPPLIED = -1;
 
 	private RailDepowerPlanner() {
 	}
 
-	static int findSupplyOrPlan(PoweredRailBlock self, Level level, @NonNull BlockPos pos, BlockState state, RailUpdateContext context) {
+	static int plan(PoweredRailBlock self, Level level, BlockPos pos, BlockState state, RailUpdateContext context) {
 		int limit = context.railPowerLimit;
 		int first = scan(self, level, pos, state, true, context, 0, 0, limit);
-		if (first < 0)
-			return first;
+		if (first == SUPPLIED) return SUPPLIED;
 		long firstChecks = context.pendingConnectionChecks;
 		int second = scan(self, level, pos, state, false, context, limit, 0, limit);
-		if (second < 0)
-			return second;
-		// Extension scans may shorten the plan, but both original spans were checked for direct power.
-		int scannedFirst = first;
-		int scannedSecond = second;
-		if (!validateConnections(self, level, pos, state, true, context, 0, firstChecks)
-				|| !validateConnections(self, level, pos, state, false, context, limit, context.pendingConnectionChecks)) {
-			return cacheBeforeFallback(context, scannedFirst, scannedSecond);
-		}
+		if (second == SUPPLIED) return SUPPLIED;
+		long secondChecks = context.pendingConnectionChecks;
 
-		if (first == limit) {
-			first = scan(self, level, pos, state, true, context, 0, limit, limit * 2);
-			if (first < 0)
-				return cacheBeforeFallback(context, scannedFirst, scannedSecond);
-		}
-		if (second == limit) {
-			second = scan(self, level, pos, state, false, context, limit, limit, limit * 2);
-			if (second < 0)
-				return cacheBeforeFallback(context, scannedFirst, scannedSecond);
-		}
-		return (first << 8) | second;
+		context.changeList.queue(pos, state, false);
+		collect(self, level, pos, state, true, context, 0, first, firstChecks);
+		int split = context.changeList.size();
+		collect(self, level, pos, state, false, context, limit, second, secondChecks);
+		return split;
 	}
 
-	private static int cacheBeforeFallback(RailUpdateContext context, int first, int second) {
-		RailSearchCache cache = context.searchCache;
-		for (int i = 0; i < first + second; ++i) {
-			long pos = context.connectedRailPositions[i < first ? i : context.railPowerLimit + i - first];
-			cache.putDirectSignal(pos, cache.directSignalEntry(pos), RailLogic.CHECKED_BLOCKED);
+	private static void collect(PoweredRailBlock self, Level level, BlockPos pos, BlockState state, boolean forward,
+			RailUpdateContext context, int offset, int count, long checks) {
+		int limit = context.railPowerLimit;
+		if (count == limit)
+			count = scan(self, level, pos, state, forward, context, offset, limit, limit * 2);
+
+		MutableBlockPos cursor = context.railCursor;
+		int previousY = pos.getY();
+		BlockState previous = state;
+		for (int i = 0; i < count; ++i) {
+			int index = offset + i;
+			long position = context.pathPositions[index];
+			BlockState rail = context.pathStates[index];
+			cursor.set(BlockPos.getX(position), BlockPos.getY(position), BlockPos.getZ(position));
+			if ((checks & (1L << i)) != 0 && !RailPath.connectsBackTo(self, level, cursor, rail, forward, previousY, previous, context)
+					&& RailSignalSearcher.remainingPower(self, level, cursor, rail, !forward, context) >= 0)
+				break;
+			context.changeList.queue(cursor, rail, false);
+			previousY = cursor.getY();
+			previous = rail;
 		}
-		return NEEDS_GENERAL_QUERY;
 	}
 
 	@SuppressWarnings("null")
-	private static int scan(PoweredRailBlock self, Level level, @NonNull BlockPos origin, BlockState sourceState, boolean forward, RailUpdateContext context,
+	private static int scan(PoweredRailBlock self, Level level, BlockPos origin, BlockState sourceState, boolean forward, RailUpdateContext context,
 			int offset, int start, int end) {
 		MutableBlockPos cursor = context.railCursor;
 		BlockState previousState;
@@ -67,9 +64,9 @@ final class RailDepowerPlanner {
 			cursor.set(origin);
 			previousState = sourceState;
 		} else {
-			long position = context.connectedRailPositions[offset + start - 1];
+			long position = context.pathPositions[offset + start - 1];
 			cursor.set(BlockPos.getX(position), BlockPos.getY(position), BlockPos.getZ(position));
-			previousState = context.straightRailStates[offset + start - 1];
+			previousState = context.pathStates[offset + start - 1];
 		}
 		int previousShape = RailPath.railData(previousState) & RailStateAccess.SHAPE_MASK;
 		int initialStep = (previousShape << 1) | (forward ? 0 : 1);
@@ -117,27 +114,16 @@ final class RailDepowerPlanner {
 			}
 
 			cursor.set(x, y, z);
-			boolean powered;
-			if (index > limit) {
-				powered = context.hasNeighborSignal(level, cursor);
-			} else {
-				boolean skipPrevious = y == previousY && (previousState.getBlock() == Blocks.POWERED_RAIL || previousState.getBlock() == Blocks.ACTIVATOR_RAIL);
-				powered = RailNeighborSignalChecker.hasNeighborSignalFast(level, cursor, context.scratchPos, chunk, chunkX, chunkZ,
-						skipPrevious ? travel : null);
-			}
-			if (powered) {
-				return index <= limit ? KEEP_POWERED : Math.max(0, index - limit - 1);
+			boolean skipPrevious = y == previousY && (previousState.getBlock() == Blocks.POWERED_RAIL || previousState.getBlock() == Blocks.ACTIVATOR_RAIL);
+			if (RailNeighborSignalChecker.hasNeighborSignalFast(level, cursor, context.scratchPos, chunk, chunkX, chunkZ, skipPrevious ? travel : null)) {
+				return index <= limit ? SUPPLIED : index - limit - 1;
 			}
 			int shape = RailPath.railData(state) & RailStateAccess.SHAPE_MASK;
-			boolean needsConnectionCheck = shape != previousShape || RailPath.isAscending(shape) || !primary;
 			if (index <= limit) {
-				if (needsConnectionCheck)
+				if (shape != previousShape || RailPath.isAscending(shape) || !primary)
 					connectionChecks |= 1L << (index - 1);
-				context.straightRailStates[offset + index - 1] = state;
-				context.connectedRailPositions[offset + index - 1] = cursor.asLong();
-			} else if (needsConnectionCheck
-					&& !RailPath.connectsBackTo(self, level, cursor, state, forward, previousY, previousState, context)) {
-				return NEEDS_GENERAL_QUERY;
+				context.pathStates[offset + index - 1] = state;
+				context.pathPositions[offset + index - 1] = cursor.asLong();
 			}
 			poweredLength = index;
 			previousState = state;
@@ -145,21 +131,5 @@ final class RailDepowerPlanner {
 		}
 		context.pendingConnectionChecks = connectionChecks;
 		return Math.min(limit, poweredLength);
-	}
-
-	private static boolean validateConnections(PoweredRailBlock self, Level level, BlockPos origin, BlockState sourceState, boolean forward,
-			RailUpdateContext context, int offset, long checks) {
-		while (checks != 0) {
-			int index = Long.numberOfTrailingZeros(checks);
-			checks &= checks - 1;
-			long position = context.connectedRailPositions[offset + index];
-			BlockState state = context.straightRailStates[offset + index];
-			int previousY = index == 0 ? origin.getY() : BlockPos.getY(context.connectedRailPositions[offset + index - 1]);
-			BlockState previousState = index == 0 ? sourceState : context.straightRailStates[offset + index - 1];
-			context.railCursor.set(BlockPos.getX(position), BlockPos.getY(position), BlockPos.getZ(position));
-			if (!RailPath.connectsBackTo(self, level, context.railCursor, state, forward, previousY, previousState, context))
-				return false;
-		}
-		return true;
 	}
 }

@@ -8,7 +8,7 @@ import net.minecraft.world.level.block.state.BlockState;
 
 final class RailBatchTestAccess {
 	private static final Class<?> CONTEXT = type("RailOptimization.RailUpdateContext");
-	private static final Class<?> MEMO = type("RailOptimization.RailUpdateMemo");
+	private static final Class<?> SUPPORT_CACHE = type("RailOptimization.RailSupportCache");
 	private static final Class<?> LOGIC = type("RailOptimization.RailLogic");
 
 	static int powerLimit() {
@@ -22,11 +22,11 @@ final class RailBatchTestAccess {
 	}
 
 	static void beginLaneWrite() {
-		invoke(MEMO, "beginLaneWrite", new Class<?>[0]);
+		invoke(SUPPORT_CACHE, "beginLaneWrite", new Class<?>[0]);
 	}
 
 	static void endLaneWrite() {
-		invoke(MEMO, "endLaneWrite", new Class<?>[0]);
+		invoke(SUPPORT_CACHE, "endLaneWrite", new Class<?>[0]);
 	}
 
 	static final class Context {
@@ -76,6 +76,14 @@ final class RailBatchTestAccess {
 			this.delegate = delegate;
 		}
 
+		void queue(BlockPos pos, BlockState previous, boolean powered) {
+			invoke(delegate, "queue", new Class<?>[] { BlockPos.class, BlockState.class, boolean.class }, pos, previous, powered);
+		}
+
+		BlockState pendingState(BlockPos pos) {
+			return (BlockState) invoke(delegate, "pendingState", new Class<?>[] { BlockPos.class }, pos);
+		}
+
 		long position(int index) {
 			return (long) invoke(delegate, "position", new Class<?>[] { int.class }, index);
 		}
@@ -90,18 +98,6 @@ final class RailBatchTestAccess {
 
 		Writer(Object delegate) {
 			this.delegate = delegate;
-		}
-
-		void begin() {
-			invoke(delegate, "begin", new Class<?>[0]);
-		}
-
-		void queue(BlockPos pos, BlockState previous, boolean powered) {
-			invoke(delegate, "queue", new Class<?>[] { BlockPos.class, BlockState.class, boolean.class }, pos, previous, powered);
-		}
-
-		BlockState pendingState(BlockPos pos) {
-			return (BlockState) invoke(delegate, "pendingState", new Class<?>[] { BlockPos.class }, pos);
 		}
 
 		void write(Level level, Context context) {

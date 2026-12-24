@@ -43,7 +43,7 @@
       "RailOptimization.gametest.RailOptimizationNotificationControlGameTest",
       "RailOptimization.gametest.RailOptimizationFusionGameTest",
       "RailOptimization.RailDirectionalPathGameTest",
-      "RailOptimization.RailSearchCacheGameTest",
+      "RailOptimization.RailSupplyGameTest",
       "RailOptimization.RailUpdateMemoGameTest",
       "RailOptimization.RailSupportCacheGameTest",
       "RailOptimization.RailBatchWriteGameTest",
