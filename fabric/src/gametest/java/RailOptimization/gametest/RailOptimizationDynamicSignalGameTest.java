@@ -1,5 +1,6 @@
 package RailOptimization.gametest;
 
+import RailOptimization.RailLogicTestAccess;
 import net.fabricmc.fabric.api.gametest.v1.GameTest;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
@@ -14,6 +15,11 @@ import net.minecraft.world.level.block.entity.JukeboxBlockEntity;
 import net.minecraft.world.level.block.state.properties.RailShape;
 
 public class RailOptimizationDynamicSignalGameTest extends RailOptimizationGameTestSupport {
+	@GameTest(environment = "railoptimization-gametest:serial_202", structure = "railoptimization-gametest:review_tall_empty", maxTicks = 100)
+	public void openShulkerBoxStopsConducting(GameTestHelper helper) {
+		RailShulkerBoxTestCases.openingBreaksConduction(helper, RailLogicTestAccess::forceVanillaAt);
+	}
+
 	@SuppressWarnings({"null", "removal"})
 	@GameTest(environment = "railoptimization-gametest:serial_107", maxTicks = 160, padding = 40)
 	public void trappedChestOutputChangeMatchesVanilla(GameTestHelper helper) {

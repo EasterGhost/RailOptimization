@@ -38,6 +38,7 @@
       "RailOptimization.gametest.RailOptimizationMemoIsolationGameTest",
       "RailOptimization.gametest.RailOptimizationBudClockGameTest",
       "RailOptimization.gametest.RailOptimizationMicroTimingGameTest",
+      "RailOptimization.gametest.RailOptimizationZeroTickGameTest",
       "RailOptimization.gametest.RailOptimizationReviewBehaviorGameTest",
       "RailOptimization.gametest.RailOptimizationNcEndGameTest",
       "RailOptimization.gametest.RailOptimizationNotificationControlGameTest",

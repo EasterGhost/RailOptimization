@@ -210,6 +210,10 @@ public final class RailNotificationBatchTestCases {
 		helper.succeed();
 	}
 
+	private static BlockState readNeighbor(Method read, RailNotificationBatch batch, Level level, BlockPos pos) throws ReflectiveOperationException {
+		return (BlockState) read.invoke(batch, level, pos.getX(), pos.getY(), pos.getZ());
+	}
+
 	@SuppressWarnings("null")
 	private static void sectionReadsMatchChunkAfterWrites(GameTestHelper helper) throws ReflectiveOperationException {
 		Level level = helper.getLevel();
@@ -221,26 +225,26 @@ public final class RailNotificationBatchTestCases {
 			saved[index] = level.getBlockState(probes[index]);
 		}
 		RailNotificationBatch batch = singleRailPlan(level, pos);
-		Method read = method(RailNotificationBatch.class, "neighborState", Level.class, BlockPos.class);
+		Method read = method(RailNotificationBatch.class, "neighborState", Level.class, int.class, int.class, int.class);
 		try {
 			var chunk = level.getChunkAt(pos);
 			helper.assertTrue(chunk.getSection(chunk.getSectionIndex(pos.getY())).hasOnlyAir(), Component.literal("Read probe requires an empty sky section"));
 			level.setBlock(pos, Blocks.CAVE_AIR.defaultBlockState(), Block.UPDATE_SKIP_ALL_SIDEEFFECTS);
-			helper.assertTrue(read.invoke(batch, level, pos) == Blocks.AIR.defaultBlockState(), Component.literal("Empty section must normalize cave air"));
+			helper.assertTrue(readNeighbor(read, batch, level, pos) == Blocks.AIR.defaultBlockState(), Component.literal("Empty section must normalize cave air"));
 			for (BlockState state : new BlockState[] { Blocks.SMOOTH_STONE.defaultBlockState(), Blocks.AIR.defaultBlockState() }) {
 				for (BlockPos probe : probes) {
 					level.setBlock(probe, state, Block.UPDATE_SKIP_ALL_SIDEEFFECTS);
 					BlockState expected = level.getChunkAt(probe).getBlockState(probe);
-					helper.assertTrue(read.invoke(batch, level, probe) == expected, Component.literal("NC read differs after section/chunk transition"));
+					helper.assertTrue(readNeighbor(read, batch, level, probe) == expected, Component.literal("NC read differs after section/chunk transition"));
 				}
-				helper.assertTrue(read.invoke(batch, level, pos) == state, Component.literal("NC read retained a stale section or state"));
-				read.invoke(batch, level, pos.above());
+				helper.assertTrue(readNeighbor(read, batch, level, pos) == state, Component.literal("NC read retained a stale section or state"));
+				readNeighbor(read, batch, level, pos.above());
 				BlockState replacement = state.isAir() ? Blocks.GLASS.defaultBlockState() : Blocks.AIR.defaultBlockState();
 				level.setBlock(pos, replacement, Block.UPDATE_SKIP_ALL_SIDEEFFECTS);
-				helper.assertTrue(read.invoke(batch, level, pos) == replacement, Component.literal("Returning to the previous section retained stale state"));
-				read.invoke(batch, level, pos.above());
-				read.invoke(batch, level, pos.east().above());
-				helper.assertTrue(read.invoke(batch, level, pos.east()) == state, Component.literal("Reused the previous chunk's section"));
+				helper.assertTrue(readNeighbor(read, batch, level, pos) == replacement, Component.literal("Returning to the previous section retained stale state"));
+				readNeighbor(read, batch, level, pos.above());
+				readNeighbor(read, batch, level, pos.east().above());
+				helper.assertTrue(readNeighbor(read, batch, level, pos.east()) == state, Component.literal("Reused the previous chunk's section"));
 			}
 		} finally {
 			for (int index = 0; index < probes.length; ++index) {

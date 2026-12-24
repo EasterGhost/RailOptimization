@@ -44,8 +44,7 @@ public final class RailSupportCache {
 
 	private static boolean supported(Cache cache, @Nullable RailNotificationBatch batch, Level level, int x, int y, int z) {
 		if (batch != null) {
-			BlockPos pos = cache.scratchPos.set(x, y, z);
-			return batch.neighborState(level, pos).isFaceSturdy(level, pos, Direction.UP, SupportType.RIGID);
+			return batch.neighborState(level, x, y, z).isFaceSturdy(level, cache.scratchPos.set(x, y, z), Direction.UP, SupportType.RIGID);
 		}
 		boolean reuse = cache.writeDepth == 0 && cache.level == level;
 		long position = BlockPos.asLong(x, y, z);
