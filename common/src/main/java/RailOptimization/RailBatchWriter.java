@@ -4,6 +4,7 @@ import java.util.Arrays;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.BlockPos.MutableBlockPos;
 import net.minecraft.server.level.FullChunkStatus;
+import net.minecraft.server.level.ServerLevel;
 import net.minecraft.world.level.Level;
 import net.minecraft.world.level.block.Block;
 import net.minecraft.world.level.block.state.BlockState;
@@ -43,7 +44,7 @@ final class RailBatchWriter {
 
 	@SuppressWarnings("null")
 	void write(Level level, RailUpdateContext context) {
-		if (!changes.onlyVanillaRails() || !RailLithiumCompatibility.supportsBatchWrites()) {
+		if (!(level instanceof ServerLevel server) || !changes.onlyVanillaRails() || !RailLithiumCompatibility.supportsBatchWrites()) {
 			writeFallback(level, context);
 			return;
 		}
@@ -89,6 +90,7 @@ final class RailBatchWriter {
 				writeSection(sections[group], first[group]);
 				chunks[group].markUnsaved();
 			}
+			var chunkSource = server.getChunkSource();
 			for (int index = 0; index < changes.size(); ++index) {
 				cursor.set(BlockPos.getX(positions[index]), BlockPos.getY(positions[index]), BlockPos.getZ(positions[index]));
 				BlockState previous = changes.state(index);
@@ -96,7 +98,7 @@ final class RailBatchWriter {
 				int group = groups[index];
 				RailLithiumCompatibility.afterSectionWrite(sections[group], cursor, previous, target);
 				if (clientUpdates[group]) {
-					level.sendBlockUpdated(cursor, previous, target, FLAGS);
+					chunkSource.blockChanged(cursor);
 				}
 				context.memo.confirm(positions[index], RailPath.isPowered(target), context.railPowerLimit);
 			}
