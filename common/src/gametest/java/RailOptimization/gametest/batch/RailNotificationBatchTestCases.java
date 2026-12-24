@@ -138,9 +138,8 @@ public final class RailNotificationBatchTestCases {
 								BlockState[] actualShapes = (BlockState[]) field(type, "shapes").get(indexed);
 								for (int index = 0; index < size; ++index) {
 									Notification expected = reference.notifications.get(index);
-									int expectedTask = expected.kind == 0 ? expected.mask : -expected.kind;
-									helper.assertTrue(actualPositions[index] == expected.position && tasks[index] == expectedTask
-											&& (expected.kind != 1 || actualShapes[index] == expected.shape),
+									helper.assertTrue(actualPositions[index] == expected.position && tasks[index] == expected.task
+											&& (expected.shape == null || actualShapes[index] == expected.shape),
 											Component.literal("Planner sequence differs at " + index));
 								}
 								++cases;
@@ -279,7 +278,7 @@ public final class RailNotificationBatchTestCases {
 		};
 	}
 
-	private record Notification(long position, byte kind, BlockState shape, byte mask) {
+	private record Notification(long position, byte task, BlockState shape) {
 	}
 
 	private static final class ReferencePlan {
@@ -303,14 +302,14 @@ public final class RailNotificationBatchTestCases {
 			if (eastWest) {
 				if (positiveFirst) for (int index = first + second; index > first; --index) rail(index);
 				for (int index = first; index > 0; --index) rail(index);
-				if (endpoint) single(positions[0].west());
+				if (endpoint) single(Direction.WEST);
 				if (!positiveFirst) for (int index = first + second; index > first; --index) rail(index);
 				neighbors(positions[0], endpoint ? Direction.WEST : null);
 			} else {
 				neighbors(positions[0], endpoint ? Direction.SOUTH : null);
 				if (positiveFirst) branch(1, first);
 				branch(first + 1, first + second);
-				if (endpoint) single(positions[0].south());
+				if (endpoint) single(Direction.SOUTH);
 				if (!positiveFirst) branch(1, first);
 			}
 			shape(0);
@@ -344,18 +343,21 @@ public final class RailNotificationBatchTestCases {
 				Direction direction = NeighborUpdater.UPDATE_ORDER[index];
 				if (direction != skipped && seen.add(pos.relative(direction).asLong())) mask |= 1 << index;
 			}
-			if (mask != 0) notifications.add(new Notification(pos.asLong(), (byte) 0, null, (byte) mask));
+			if (mask != 0) notifications.add(new Notification(pos.asLong(), (byte) mask, null));
 		}
 
 		private void shape(int index) {
 			BlockPos pos = positions[index];
-			notifications.add(new Notification(pos.asLong(), (byte) 1, targets[index], (byte) 0));
+			notifications.add(new Notification(pos.asLong(), (byte) -1, targets[index]));
 			cost += 6;
 		}
 
-		private void single(BlockPos pos) {
+		private void single(Direction direction) {
 			++cost;
-			if (seen.add(pos.asLong())) notifications.add(new Notification(pos.asLong(), (byte) 2, null, (byte) 0));
+			if (seen.add(positions[0].relative(direction).asLong())) {
+				int index = List.of(NeighborUpdater.UPDATE_ORDER).indexOf(direction);
+				notifications.add(new Notification(positions[0].asLong(), (byte) (1 << index), null));
+			}
 		}
 	}
 
