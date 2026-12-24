@@ -1,5 +1,6 @@
 package RailOptimization.neoforge.mixin;
 
+import RailOptimization.neoforge.NeoForgeRailCompatibility;
 import java.util.EnumSet;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
@@ -15,6 +16,7 @@ import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 public abstract class RailNotificationBatchMixin {
 	@Inject(method = "appendNeighbors", at = @At("HEAD"), cancellable = true)
 	private void railoptimization$notifyEvent(Level level, long position, @Nullable Direction skipped, CallbackInfo ci) {
+		if (NeoForgeRailCompatibility.canSkipNeighborEvent()) return;
 		BlockPos pos = BlockPos.of(position);
 		EnumSet<Direction> directions = EnumSet.allOf(Direction.class);
 		if (skipped != null) directions.remove(skipped);
