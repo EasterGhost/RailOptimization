@@ -238,7 +238,7 @@ public final class RailNotificationBatch implements CollectingNeighborUpdater.Ne
 			section = switchSection(level, x, y, z);
 			if (section == null) return Blocks.VOID_AIR.defaultBlockState();
 		}
-		return section.hasOnlyAir() ? Blocks.AIR.defaultBlockState() : section.getBlockState(x & 15, y & 15, z & 15);
+		return section.hasOnlyAir() ? Blocks.AIR.defaultBlockState() : RailPaletteAccess.getBlock(section, x, y, z);
 	}
 
 	@SuppressWarnings("null")

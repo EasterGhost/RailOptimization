@@ -145,7 +145,7 @@ final class RailNeighborSignalChecker {
 
 	private static BlockState readSection(@Nullable LevelChunkSection section, @Nullable LevelChunkSection adjacent, int originY, int x, int y, int z) {
 		if (section != adjacent && (y >> 4) != (originY >> 4)) section = adjacent;
-		return section == null ? Blocks.AIR.defaultBlockState() : section.getBlockState(x & 15, y & 15, z & 15);
+		return section == null ? Blocks.AIR.defaultBlockState() : RailPaletteAccess.getBlock(section, x, y, z);
 	}
 
 	private static Direction[][] createDirectSignalDirections() {

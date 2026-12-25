@@ -262,13 +262,14 @@ public final class RailBatchWriteTestCases {
 			}
 		}
 		var strategy = helper.getLevel().palettedContainerFactory().blockStatesStrategy();
-		for (int fillerCount : new int[] { 0, 9, 15, 31, 255, 300 }) {
+		for (int fillerCount : new int[] { 0, 9, 15, 31, 63, 127, 255, 300 }) {
 			BlockState original = Blocks.POWERED_RAIL.defaultBlockState();
 			PalettedContainer<BlockState> palette = new PalettedContainer<>(original, strategy);
 			for (int index = 0; index < fillerCount; ++index) {
 				int cell = 1024 + index;
 				palette.set(cell & 15, cell >> 8, (cell >> 4) & 15, fillers.get(index));
 			}
+			checkPaletteReads(helper, palette, palette);
 			for (int step : new int[] { 1, -1 }) {
 				PalettedContainer<BlockState> batch = palette.copy();
 				PalettedContainer<BlockState> reference = palette.copy();
@@ -285,6 +286,7 @@ public final class RailBatchWriteTestCases {
 				}
 				int first = step > 0 ? 0 : positions.length - 1;
 				((RailPaletteAccess<BlockState>) (Object) batch).railoptimization$setBatch(positions, states, next, first, ids);
+				checkPaletteReads(helper, batch, reference);
 				PalettedContainer<BlockState> saved = PalettedContainer.unpack(strategy, batch.pack(strategy)).getOrThrow();
 				for (int y = 0; y < 16; ++y)
 					for (int z = 0; z < 16; ++z)
@@ -302,6 +304,16 @@ public final class RailBatchWriteTestCases {
 			}
 		}
 		helper.succeed();
+	}
+
+	@SuppressWarnings("unchecked")
+	private static void checkPaletteReads(GameTestHelper helper, PalettedContainer<BlockState> palette, PalettedContainer<BlockState> reference) {
+		var reader = (RailPaletteAccess<BlockState>) (Object) palette;
+		for (int y = 0; y < 16; ++y)
+			for (int z = 0; z < 16; ++z)
+				for (int x = 0; x < 16; ++x)
+					if (reader.railoptimization$getBlock(x - 32, y - 64, z + 16) != reference.get(x, y, z))
+						helper.fail(Component.literal("Palette read mismatch at " + x + "," + y + "," + z + " with " + palette.bitsPerEntry() + " bits"));
 	}
 
 	private static short[] counts(LevelChunkSection section) {
