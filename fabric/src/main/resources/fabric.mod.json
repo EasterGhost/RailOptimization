@@ -3,7 +3,7 @@
   "id": "railoptimization",
   "version": "${version}",
   "name": "RailOptimization",
-  "description": "A lightweight mod that makes powered rails and activator rails turn on and off up to 33x faster in mixed-slope rail networks.",
+  "description": "A simple mod that makes powered/activator rails turn on/off up to 33x faster",
   "authors": [
     {
       "name": "Andrew Elizabeth / EasterGhost",
