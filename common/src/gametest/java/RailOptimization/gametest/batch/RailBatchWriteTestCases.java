@@ -27,6 +27,7 @@ import net.minecraft.world.level.chunk.LevelChunkSection;
 import net.minecraft.world.level.chunk.PalettedContainer;
 import net.minecraft.world.level.levelgen.Heightmap;
 import net.minecraft.world.level.lighting.LightEngine;
+import net.minecraft.world.level.pathfinder.PathTypeCache;
 import net.minecraft.world.level.block.state.properties.AttachFace;
 import net.minecraft.world.level.block.state.properties.RailShape;
 import org.slf4j.LoggerFactory;
@@ -160,14 +161,17 @@ public final class RailBatchWriteTestCases {
 				IdentityHashMap<LevelChunkSection, short[]> counts = new IdentityHashMap<>();
 				IdentityHashMap<LevelChunk, Boolean> chunks = new IdentityHashMap<>();
 				int[][] heights = new int[rails.length][HEIGHTMAPS.length];
-				long clientUpdatesBefore = RailBatchWriteAudit.clientUpdates;
-				int expectedClientUpdates = 0;
+				RailBatchWriteAudit.clientUpdates.clear();
+				List<BlockPos> expectedClientUpdates = new ArrayList<>();
+				var level = helper.getLevel();
+				PathTypeCache freshPaths = new PathTypeCache();
 				for (int i = 0; i < rails.length; i++) {
 					BlockPos rail = rails[i];
 					LevelChunk chunk = helper.getLevel().getChunkAt(rail);
 					FullChunkStatus status = chunk.getFullStatus();
 					if (status != null && status.isOrAfter(FullChunkStatus.BLOCK_TICKING))
-						++expectedClientUpdates;
+						expectedClientUpdates.add(rail);
+					level.getPathTypeCache().getOrCompute(level, rail);
 					LevelChunkSection section = chunk.getSection(chunk.getSectionIndex(rail.getY()));
 					counts.putIfAbsent(section, counts(section));
 					if (chunks.put(chunk, true) == null)
@@ -183,7 +187,7 @@ public final class RailBatchWriteTestCases {
 					helper.assertTrue(context.getBlockState(helper.getLevel(), rails[i]).getValue(PoweredRailBlock.POWERED) == powered,
 							Component.literal("Planning view lost a pending POWERED state"));
 				}
-				long epoch = ((LevelEpochAccess) helper.getLevel()).railoptimization$getBlockChangeEpoch().get();
+				long epoch = LevelEpochAccess.get(helper.getLevel());
 				RailBatchTestAccess.beginLaneWrite();
 				RailBatchWriteAudit.enabled = true;
 				try {
@@ -192,15 +196,20 @@ public final class RailBatchWriteTestCases {
 					RailBatchWriteAudit.enabled = false;
 					RailBatchTestAccess.endLaneWrite();
 				}
-				helper.assertTrue(((LevelEpochAccess) helper.getLevel()).railoptimization$getBlockChangeEpoch().get() == epoch,
+				helper.assertTrue(LevelEpochAccess.get(helper.getLevel()) == epoch,
 						Component.literal("Own batch writes must not invalidate their memo epoch"));
-				helper.assertTrue(RailBatchWriteAudit.clientUpdates - clientUpdatesBefore == expectedClientUpdates,
+				helper.assertTrue(!expectedClientUpdates.isEmpty() && RailBatchWriteAudit.clientUpdates.equals(expectedClientUpdates),
 						Component.literal("Batch client updates differ from Level.setBlock eligibility"));
 				for (int i = 0; i < rails.length; i++) {
 					BlockPos rail = rails[i];
 					LevelChunk chunk = helper.getLevel().getChunkAt(rail);
 					helper.assertTrue(helper.getLevel().getBlockState(rail) == context.changeList.state(i).setValue(PoweredRailBlock.POWERED, powered),
 							Component.literal("Batch changed something besides POWERED"));
+					helper.assertTrue(context.changeList.state(i).getCollisionShape(level, rail).isEmpty()
+							&& level.getBlockState(rail).getCollisionShape(level, rail).isEmpty(),
+							Component.literal("Rail POWERED changed collision shape"));
+					helper.assertTrue(level.getPathTypeCache().getOrCompute(level, rail) == freshPaths.getOrCompute(level, rail),
+							Component.literal("Rail POWERED left a stale path type"));
 					for (int h = 0; h < HEIGHTMAPS.length; h++)
 						helper.assertTrue(heights[i][h] == chunk.getHeight(HEIGHTMAPS[h], rail.getX() & 15, rail.getZ() & 15),
 								Component.literal("Batch changed heightmap"));
@@ -253,13 +262,14 @@ public final class RailBatchWriteTestCases {
 			}
 		}
 		var strategy = helper.getLevel().palettedContainerFactory().blockStatesStrategy();
-		for (int fillerCount : new int[] { 0, 9, 15, 31, 255, 300 }) {
+		for (int fillerCount : new int[] { 0, 9, 15, 31, 63, 127, 255, 300 }) {
 			BlockState original = Blocks.POWERED_RAIL.defaultBlockState();
 			PalettedContainer<BlockState> palette = new PalettedContainer<>(original, strategy);
 			for (int index = 0; index < fillerCount; ++index) {
 				int cell = 1024 + index;
 				palette.set(cell & 15, cell >> 8, (cell >> 4) & 15, fillers.get(index));
 			}
+			checkPaletteReads(helper, palette, palette);
 			for (int step : new int[] { 1, -1 }) {
 				PalettedContainer<BlockState> batch = palette.copy();
 				PalettedContainer<BlockState> reference = palette.copy();
@@ -276,6 +286,7 @@ public final class RailBatchWriteTestCases {
 				}
 				int first = step > 0 ? 0 : positions.length - 1;
 				((RailPaletteAccess<BlockState>) (Object) batch).railoptimization$setBatch(positions, states, next, first, ids);
+				checkPaletteReads(helper, batch, reference);
 				PalettedContainer<BlockState> saved = PalettedContainer.unpack(strategy, batch.pack(strategy)).getOrThrow();
 				for (int y = 0; y < 16; ++y)
 					for (int z = 0; z < 16; ++z)
@@ -293,6 +304,16 @@ public final class RailBatchWriteTestCases {
 			}
 		}
 		helper.succeed();
+	}
+
+	@SuppressWarnings("unchecked")
+	private static void checkPaletteReads(GameTestHelper helper, PalettedContainer<BlockState> palette, PalettedContainer<BlockState> reference) {
+		var reader = (RailPaletteAccess<BlockState>) (Object) palette;
+		for (int y = 0; y < 16; ++y)
+			for (int z = 0; z < 16; ++z)
+				for (int x = 0; x < 16; ++x)
+					if (reader.railoptimization$getBlock(x - 32, y - 64, z + 16) != reference.get(x, y, z))
+						helper.fail(Component.literal("Palette read mismatch at " + x + "," + y + "," + z + " with " + palette.bitsPerEntry() + " bits"));
 	}
 
 	private static short[] counts(LevelChunkSection section) {
@@ -327,7 +348,7 @@ public final class RailBatchWriteTestCases {
 			}
 			long writesBefore = RailBatchWriteAudit.writes;
 			long fallbackBefore = RailBatchWriteAudit.fallbackBatches;
-			long clientBefore = RailBatchWriteAudit.clientUpdates;
+			RailBatchWriteAudit.clientUpdates.clear();
 			RailBatchWriteAudit.enabled = true;
 			RailBatchTestAccess.beginLaneWrite();
 			try {
@@ -340,7 +361,7 @@ public final class RailBatchWriteTestCases {
 			}
 			try {
 				helper.assertTrue(snapshots.size() - previousSize == 2 && RailBatchWriteAudit.writes == writesBefore
-						&& RailBatchWriteAudit.fallbackBatches == fallbackBefore + 1 && RailBatchWriteAudit.clientUpdates == clientBefore,
+						&& RailBatchWriteAudit.fallbackBatches == fallbackBefore + 1 && RailBatchWriteAudit.clientUpdates.isEmpty(),
 						Component.literal("Platform snapshots bypassed, partially written, or notified clients early"));
 				for (int index = 0; index < 2; ++index) {
 					Object snapshot = snapshots.get(previousSize + index);

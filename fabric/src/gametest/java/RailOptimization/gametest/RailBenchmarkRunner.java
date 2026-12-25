@@ -85,11 +85,9 @@ final class RailBenchmarkRunner {
 	@SuppressWarnings("null")
 	static void pullLeverAndAssertMemoInvalidated(
 			GameTestHelper helper, BlockPos lever) {
-		long before = ((LevelEpochAccess) helper.getLevel())
-				.railoptimization$getBlockChangeEpoch().get();
+		long before = currentEpoch(helper);
 		helper.pullLever(lever);
-		long after = ((LevelEpochAccess) helper.getLevel())
-				.railoptimization$getBlockChangeEpoch().get();
+		long after = currentEpoch(helper);
 		if (after == before) {
 			throw new IllegalStateException("lever transition did not invalidate the rail update memo epoch");
 		}
@@ -246,8 +244,7 @@ final class RailBenchmarkRunner {
 	}
 
 	private static long currentEpoch(GameTestHelper helper) {
-		return ((LevelEpochAccess) helper.getLevel())
-				.railoptimization$getBlockChangeEpoch().get();
+		return LevelEpochAccess.get(helper.getLevel());
 	}
 
 	private static void recordMeasuredEpochAdvance(

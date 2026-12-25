@@ -7,6 +7,7 @@
     "BlockStateMixin",
     "LevelMixin",
     "PoweredRailBlockMixin",
+    "SignalGetterMixin",
     "LevelChunkMixin",
     "BaseRailBlockMixin",
     "PalettedContainerMixin",

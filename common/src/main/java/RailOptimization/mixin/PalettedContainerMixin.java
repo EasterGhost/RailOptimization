@@ -2,6 +2,7 @@ package RailOptimization.mixin;
 
 import RailOptimization.RailPaletteAccess;
 import net.minecraft.util.BitStorage;
+import net.minecraft.util.SimpleBitStorage;
 import net.minecraft.world.level.chunk.PaletteResize;
 import net.minecraft.world.level.chunk.PalettedContainer;
 import org.spongepowered.asm.mixin.Mixin;
@@ -17,6 +18,17 @@ public abstract class PalettedContainerMixin<T> implements RailPaletteAccess<T>,
 
 	@Shadow
 	public abstract void release();
+
+	@Override
+	public T railoptimization$getBlock(int x, int y, int z) {
+		PalettedContainer.Data<T> current = data;
+		BitStorage storage = current.storage();
+		int row = ((y & 15) << 4) | (z & 15);
+		int id = storage.getClass() == SimpleBitStorage.class && storage.getBits() == 4
+				? (int) (storage.getRaw()[row] >>> ((x & 15) << 2)) & 15
+				: storage.get((row << 4) | (x & 15));
+		return current.palette().valueFor(id);
+	}
 
 	@Override
 	public void railoptimization$setBatch(long[] positions, T[] targets, int[] next, int first, int[] paletteIds) {

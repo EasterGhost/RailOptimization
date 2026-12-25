@@ -1,7 +1,8 @@
 package RailOptimization.neoforge.mixin;
 
+import RailOptimization.RailPath;
 import org.spongepowered.asm.mixin.Mixin;
 
-@Mixin(targets = "RailOptimization.RailPath", remap = false)
+@Mixin(value = RailPath.class, remap = false)
 public abstract class RailPathMixin {
 }

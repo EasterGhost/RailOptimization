@@ -75,6 +75,9 @@ final class RailOptimizationNeoForgeFollowupGameTest {
 			if (source.equals(event.getPos()) && event.getNotifiedSides().size() == 6)
 				event.setCanceled(true);
 		};
+		Edges normal = inMode(true, () -> captureEdges(helper, fixture));
+		for (var edge : List.of(normal.on(), normal.off()))
+			helper.assertTrue(!kind(edge, "NC").isEmpty(), Component.literal("Expected rail NC before listener registration"));
 		NeoForge.EVENT_BUS.addListener(NeighborNotifyEvent.class, cancel);
 		try {
 			Edges original = inMode(false, () -> captureEdges(helper, fixture));
@@ -86,6 +89,7 @@ final class RailOptimizationNeoForgeFollowupGameTest {
 		} finally {
 			NeoForge.EVENT_BUS.unregister(cancel);
 		}
+		equal(helper, normal, inMode(true, () -> captureEdges(helper, fixture)), "Rail notifications after listener removal");
 		helper.succeed();
 	}
 

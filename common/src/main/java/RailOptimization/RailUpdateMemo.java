@@ -3,7 +3,6 @@ package RailOptimization;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.List;
-import java.util.concurrent.atomic.AtomicLong;
 import net.minecraft.core.BlockPos;
 import net.minecraft.world.level.Level;
 
@@ -23,7 +22,6 @@ public final class RailUpdateMemo {
 	private final long[] keys = new long[CAPACITY];
 	private final long[] meta = new long[CAPACITY];
 	private Level ownerLevel;
-	private AtomicLong ownerEpoch;
 	private long writeEpoch;
 
 	RailUpdateMemo() {
@@ -33,14 +31,14 @@ public final class RailUpdateMemo {
 		if (RailSupportCache.isWriting()) {
 			return;
 		}
-		levelEpoch(level).incrementAndGet();
+		((LevelEpochAccess) level).railoptimization$advanceBlockChangeEpoch();
 	}
 
 	static void trackContext(RailUpdateMemo memo) {
 		List<RailUpdateMemo> memos = MEMOS.get();
 		for (int i = memos.size() - 1; i >= 0; --i) {
 			RailUpdateMemo candidate = memos.get(i);
-			if (candidate == memo || candidate.writeEpoch != candidate.ownerEpoch.get()) {
+			if (candidate == memo || candidate.writeEpoch != LevelEpochAccess.get(candidate.ownerLevel)) {
 				memos.remove(i);
 			}
 		}
@@ -72,7 +70,6 @@ public final class RailUpdateMemo {
 
 	void beginWalk(Level level) {
 		ownerLevel = level;
-		ownerEpoch = levelEpoch(level);
 		Arrays.fill(meta, 0L);
 	}
 
@@ -88,7 +85,7 @@ public final class RailUpdateMemo {
 	}
 
 	void confirm(long position, boolean powered, int powerLimit) {
-		long currentEpoch = ownerEpoch.get();
+		long currentEpoch = LevelEpochAccess.get(ownerLevel);
 		long entryMeta = encodeMeta(currentEpoch, powerLimit, powered);
 		int index = hashIndex(position);
 		for (int probes = CAPACITY; probes > 0; --probes) {
@@ -119,7 +116,7 @@ public final class RailUpdateMemo {
 			return 0;
 		}
 		if (keys[index] == position) {
-			return meta[index] == encodeMeta(ownerEpoch.get(), powerLimit, currentPowered) ? 1 : -1;
+			return meta[index] == encodeMeta(LevelEpochAccess.get(ownerLevel), powerLimit, currentPowered) ? 1 : -1;
 		}
 		for (int probes = CAPACITY - 1; probes > 0; --probes) {
 			index = (index + 1) & MASK;
@@ -127,7 +124,7 @@ public final class RailUpdateMemo {
 				return 0;
 			}
 			if (keys[index] == position) {
-				return meta[index] == encodeMeta(ownerEpoch.get(), powerLimit, currentPowered) ? 1 : -1;
+				return meta[index] == encodeMeta(LevelEpochAccess.get(ownerLevel), powerLimit, currentPowered) ? 1 : -1;
 			}
 		}
 		return 0;
@@ -138,10 +135,6 @@ public final class RailUpdateMemo {
 				| ((long) (powerLimit - 1) << POWER_LIMIT_SHIFT)
 				| (powered ? POWERED_MASK : 0)
 				| OCCUPIED_MASK;
-	}
-
-	private static AtomicLong levelEpoch(Level level) {
-		return ((LevelEpochAccess) level).railoptimization$getBlockChangeEpoch();
 	}
 
 	private static int hashIndex(long position) {

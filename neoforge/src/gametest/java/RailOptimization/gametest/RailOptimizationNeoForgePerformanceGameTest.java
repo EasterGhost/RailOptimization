@@ -108,14 +108,14 @@ final class RailOptimizationNeoForgePerformanceGameTest {
 
 	private static Sample sample(GameTestHelper helper, BlockPos lever, int operations, boolean optimized) {
 		RailLogic.setOptimizationEnabled(optimized);
-		long epoch = ((LevelEpochAccess) helper.getLevel()).railoptimization$getBlockChangeEpoch().get();
+		long epoch = LevelEpochAccess.get(helper.getLevel());
 		long thread = Thread.currentThread().threadId();
 		long beforeBytes = ALLOCATION_BEAN.getThreadAllocatedBytes(thread);
 		long start = System.nanoTime();
 		for (int index = 0; index < operations; index++) helper.pullLever(lever);
 		long elapsed = System.nanoTime() - start;
 		long bytes = ALLOCATION_BEAN.getThreadAllocatedBytes(thread) - beforeBytes;
-		long advance = ((LevelEpochAccess) helper.getLevel()).railoptimization$getBlockChangeEpoch().get() - epoch;
+		long advance = LevelEpochAccess.get(helper.getLevel()) - epoch;
 		helper.assertTrue(advance >= operations, Component.literal("lever benchmark did not invalidate memo for every operation"));
 		helper.assertBlockProperty(lever, LeverBlock.POWERED, false);
 		return new Sample(elapsed, bytes);

@@ -52,6 +52,8 @@ public final class RailOptimizationNeoForgeGameTest {
 		RailOptimizationNeoForgeReviewGameTest.registerTests(event);
 		RailOptimizationNeoForgeFollowupGameTest.registerTests(event);
 		Holder<TestEnvironmentDefinition<?>> signalEnvironment = event.registerEnvironment(id("signal_boundaries"));
+		registerTest(event, event.registerEnvironment(id("signal_devices")), "signal_devices", id("review_compat_empty"), 40,
+				NeighborSignalTestCases::devicesMatchVanilla);
 		registerTest(event, signalEnvironment, "signal_height_boundary_signals", RailSignalBoundaryTestCases::heightBoundarySignalsMatchVanilla);
 		registerTest(event, signalEnvironment, "signal_height_edge_switches", RailSignalBoundaryTestCases::heightEdgeSignalsMatchVanilla);
 		Holder<TestEnvironmentDefinition<?>> chunkEdgesEnvironment = event.registerEnvironment(id("signal_chunk_edges"));

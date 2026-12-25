@@ -108,13 +108,12 @@ public class RailOptimizationFusionGameTest extends RailOptimizationGameTestSupp
 	@SuppressWarnings("null")
 	private static void verifyState(GameTestHelper helper, BlockPos[] rails, RailShape[] shapes, int sourceIndex, boolean first, boolean second) {
 		assertState(helper, rails, shapes, sourceIndex, first, second);
-		var epoch = ((LevelEpochAccess) helper.getLevel()).railoptimization$getBlockChangeEpoch();
-		long before = epoch.get();
+		long before = LevelEpochAccess.get(helper.getLevel());
 		for (BlockPos rail : rails) {
 			helper.getLevel().neighborChanged(helper.absolutePos(mirrorCopy(rail)), Blocks.LEVER, null);
 			helper.getLevel().neighborChanged(helper.absolutePos(rail), Blocks.LEVER, null);
 		}
-		helper.assertValueEqual(before, epoch.get(), "Unchanged rail updates must not write block state");
+		helper.assertValueEqual(before, LevelEpochAccess.get(helper.getLevel()), "Unchanged rail updates must not write block state");
 		assertState(helper, rails, shapes, sourceIndex, first, second);
 	}
 }

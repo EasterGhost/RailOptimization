@@ -1,7 +1,6 @@
 package RailOptimization;
 
 import java.util.Arrays;
-import java.util.concurrent.atomic.AtomicLong;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.BlockPos.MutableBlockPos;
 import net.minecraft.core.Direction;
@@ -26,8 +25,14 @@ public final class RailSupportCache {
 	public static boolean shouldBeRemoved(BlockPos pos, Level level, RailShape shape) {
 		Cache cache = CACHE.get();
 		RailNotificationBatch batch = ((RailNeighborBatchAccess) level.neighborUpdater).railoptimization$currentBatch();
-		if (batch == null && cache.writeDepth == 0 && (cache.level != level || cache.observedEpoch != cache.epoch.get()))
-			refresh(cache, level);
+		if (batch == null && cache.writeDepth == 0) {
+			long epoch = LevelEpochAccess.get(level);
+			if (cache.level != level || cache.observedEpoch != epoch) {
+				cache.level = level;
+				cache.observedEpoch = epoch;
+				cache.invalidate();
+			}
+		}
 		int x = pos.getX();
 		int y = pos.getY();
 		int z = pos.getZ();
@@ -54,7 +59,7 @@ public final class RailSupportCache {
 			return true;
 		long epoch = cache.observedEpoch;
 		int flags = supportFlags(level, cache.scratchPos.set(x, y, z), reuse);
-		if (flags == REUSABLE && cache.level == level && cache.writeDepth == 0 && cache.generation == generation && cache.epoch.get() == epoch) {
+		if (flags == REUSABLE && cache.level == level && cache.writeDepth == 0 && cache.generation == generation && LevelEpochAccess.get(level) == epoch) {
 			cache.positions[index] = position;
 			cache.generations[index] = generation;
 		}
@@ -67,15 +72,6 @@ public final class RailSupportCache {
 		if (!state.isFaceSturdy(level, pos, Direction.UP, SupportType.RIGID))
 			return 0;
 		return allowReuse && !state.getBlock().hasDynamicShape() ? REUSABLE : SUPPORTED;
-	}
-
-	private static void refresh(Cache cache, Level level) {
-		if (cache.level != level) {
-			cache.level = level;
-			cache.epoch = ((LevelEpochAccess) level).railoptimization$getBlockChangeEpoch();
-		}
-		cache.observedEpoch = cache.epoch.get();
-		cache.invalidate();
 	}
 
 	static boolean isWriting() {
@@ -97,7 +93,6 @@ public final class RailSupportCache {
 		final long[] positions = new long[CAPACITY];
 		final int[] generations = new int[CAPACITY];
 		Level level;
-		AtomicLong epoch;
 		long observedEpoch;
 		int generation = 1;
 		int writeDepth;

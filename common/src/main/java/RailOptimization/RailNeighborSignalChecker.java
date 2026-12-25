@@ -3,6 +3,7 @@ package RailOptimization;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.BlockPos.MutableBlockPos;
 import net.minecraft.core.Direction;
+import net.minecraft.world.level.ChunkPos;
 import net.minecraft.world.level.Level;
 import net.minecraft.world.level.block.Blocks;
 import net.minecraft.world.level.block.state.BlockState;
@@ -11,12 +12,31 @@ import net.minecraft.world.level.chunk.LevelChunkSection;
 
 import org.jspecify.annotations.Nullable;
 
-final class RailNeighborSignalChecker {
+public final class RailNeighborSignalChecker {
 	private static final Direction[] SGN_DIR = new Direction[] { Direction.DOWN, Direction.UP, Direction.NORTH, Direction.SOUTH, Direction.WEST,
 			Direction.EAST };
-	private static final Direction[][] DIRECT_SGN_DIR = createDirectSignalDirections();
+	private static final Direction[][] EXCLUDING_ORIGIN = createDirectSignalDirections();
 
 	private RailNeighborSignalChecker() {
+	}
+
+	public static @Nullable LevelChunk notificationChunk(Level level, BlockPos pos) {
+		if (!(level.neighborUpdater instanceof RailNeighborBatchAccess access)) return null;
+		RailNotificationBatch batch = access.railoptimization$currentBatch();
+		if (batch == null) return null;
+		LevelChunk chunk = batch.notifiedChunk(pos);
+		return chunk != null && inBounds(level, pos) ? chunk : null;
+	}
+
+	private static boolean inBounds(Level level, BlockPos pos) {
+		int x = pos.getX();
+		int z = pos.getZ();
+		return level.isInsideBuildHeight(pos)
+				&& ChunkPos.isValid((x - 2) >> 4, (z - 2) >> 4) && ChunkPos.isValid((x + 2) >> 4, (z + 2) >> 4);
+	}
+
+	public static boolean hasNeighborSignal(Level level, BlockPos pos, LevelChunk chunk) {
+		return check(level, pos, new MutableBlockPos(), chunk, pos.getX() >> 4, pos.getZ() >> 4, SGN_DIR, false);
 	}
 
 	static boolean hasNeighborSignalFast(Level level, BlockPos pos, MutableBlockPos scratchPos, LevelChunk chunk, int chunkX, int chunkZ) {
@@ -25,7 +45,12 @@ final class RailNeighborSignalChecker {
 
 	static boolean hasNeighborSignalFast(Level level, BlockPos pos, MutableBlockPos scratchPos, LevelChunk chunk, int chunkX, int chunkZ,
 			@Nullable Direction travel) {
-		Direction[] directions = travel == null ? SGN_DIR : DIRECT_SGN_DIR[travel.ordinal()];
+		Direction[] directions = travel == null ? SGN_DIR : EXCLUDING_ORIGIN[travel.ordinal()];
+		return check(level, pos, scratchPos, chunk, chunkX, chunkZ, directions, true);
+	}
+
+	private static boolean check(Level level, BlockPos pos, MutableBlockPos scratchPos, LevelChunk chunk, int chunkX, int chunkZ,
+			Direction[] directions, boolean skipOrigin) {
 		int x = pos.getX();
 		int y = pos.getY();
 		int z = pos.getZ();
@@ -33,18 +58,15 @@ final class RailNeighborSignalChecker {
 		int localX = x & 15;
 		int localZ = z & 15;
 		if (localX >= 2 && localX <= 13 && localZ >= 2 && localZ <= 13) {
-			return hasNeighborSignalInChunk(level, chunk, x, y, z, scratchPos, directions);
+			return hasNeighborSignalInChunk(level, chunk, x, y, z, scratchPos, directions, skipOrigin);
 		}
-		if (!level.isInValidBounds(scratchPos.set(x - 2, y, z - 2))
-				|| !level.isInValidBounds(scratchPos.set(x + 2, y, z + 2))) {
-			return level.hasNeighborSignal(scratchPos.set(x, y, z));
-		}
-		return hasNeighborSignalInWindow(level, chunk, chunkX, chunkZ, x, y, z, scratchPos, directions);
+		if (skipOrigin && !inBounds(level, pos)) return level.hasNeighborSignal(pos);
+		return hasNeighborSignalInWindow(level, chunk, chunkX, chunkZ, x, y, z, scratchPos, directions, skipOrigin);
 	}
 
 	@SuppressWarnings("null")
 	private static boolean hasNeighborSignalInWindow(Level level, LevelChunk chunk, int chunkX, int chunkZ, int x, int y, int z,
-			MutableBlockPos scratchPos, Direction[] directions) {
+			MutableBlockPos scratchPos, Direction[] directions, boolean skipOrigin) {
 		int origin = (chunkX & 1) | ((chunkZ & 1) << 1);
 		LevelChunk chunk00 = origin == 0 ? chunk : null;
 		LevelChunk chunk10 = origin == 1 ? chunk : null;
@@ -75,7 +97,7 @@ final class RailNeighborSignalChecker {
 			int flags = signalFlags(neighborState);
 			if ((flags & RailNeighborPolicy.NO_OUTPUT) == 0 && neighborState.getSignal(level, scratchPos, direction) > 0) return true;
 			if ((flags & RailNeighborPolicy.NO_CONDUCTION) != 0 || !neighborState.isRedstoneConductor(level, scratchPos)) continue;
-			for (Direction directDirection : DIRECT_SGN_DIR[direction.ordinal()]) {
+			for (Direction directDirection : skipOrigin ? EXCLUDING_ORIGIN[direction.ordinal()] : SGN_DIR) {
 				int directX = neighborX + directDirection.getStepX();
 				int directY = neighborY + directDirection.getStepY();
 				int directZ = neighborZ + directDirection.getStepZ();
@@ -106,7 +128,7 @@ final class RailNeighborSignalChecker {
 
 	@SuppressWarnings("null")
 	private static boolean hasNeighborSignalInChunk(Level level, LevelChunk chunk, int x, int y, int z, MutableBlockPos scratchPos,
-			Direction[] directions) {
+			Direction[] directions, boolean skipOrigin) {
 		int localY = y & 15;
 		LevelChunkSection[] sections = chunk.getSections();
 		int index = chunk.getSectionIndex(y);
@@ -127,7 +149,7 @@ final class RailNeighborSignalChecker {
 			if ((flags & RailNeighborPolicy.NO_CONDUCTION) != 0
 					|| !neighborState.isRedstoneConductor(level, scratchPos.set(neighborX, neighborY, neighborZ))) continue;
 
-			for (Direction directDirection : DIRECT_SGN_DIR[direction.ordinal()]) {
+			for (Direction directDirection : skipOrigin ? EXCLUDING_ORIGIN[direction.ordinal()] : SGN_DIR) {
 				int directX = neighborX + directDirection.getStepX();
 				int directY = neighborY + directDirection.getStepY();
 				int directZ = neighborZ + directDirection.getStepZ();
@@ -145,7 +167,7 @@ final class RailNeighborSignalChecker {
 
 	private static BlockState readSection(@Nullable LevelChunkSection section, @Nullable LevelChunkSection adjacent, int originY, int x, int y, int z) {
 		if (section != adjacent && (y >> 4) != (originY >> 4)) section = adjacent;
-		return section == null ? Blocks.AIR.defaultBlockState() : section.getBlockState(x & 15, y & 15, z & 15);
+		return section == null ? Blocks.AIR.defaultBlockState() : RailPaletteAccess.getBlock(section, x, y, z);
 	}
 
 	private static Direction[][] createDirectSignalDirections() {

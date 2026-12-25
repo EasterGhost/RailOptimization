@@ -44,6 +44,8 @@ public final class RailNotificationBatch implements CollectingNeighborUpdater.Ne
 	private int current;
 	private int shapeIndex;
 	private @Nullable BlockPos origin;
+	private @Nullable BlockPos neighborPos;
+	private @Nullable BlockState neighborSnapshot;
 	private @Nullable LevelChunk readChunk;
 	private int readChunkX;
 	private int readChunkZ;
@@ -205,7 +207,11 @@ public final class RailNotificationBatch implements CollectingNeighborUpdater.Ne
 				finished = mask == 0;
 				if (!skipped) {
 					if (!finished) tasks[current] = (byte) mask;
-					NeighborUpdater.executeUpdate(level, state, new BlockPos(nx, ny, nz), source, null, false);
+					BlockPos target = new BlockPos(nx, ny, nz);
+					neighborPos = target;
+					neighborSnapshot = state;
+					NeighborUpdater.executeUpdate(level, state, target, source, null, false);
+					neighborPos = null;
 				}
 			}
 			if (finished && ++current == size) {
@@ -213,6 +219,16 @@ public final class RailNotificationBatch implements CollectingNeighborUpdater.Ne
 				return false;
 			}
 		} while (skipped);
+		return true;
+	}
+
+	@Nullable LevelChunk notifiedChunk(BlockPos pos) {
+		return neighborPos == pos && readChunkX == pos.getX() >> 4 && readChunkZ == pos.getZ() >> 4 ? readChunk : null;
+	}
+
+	public boolean consumeNeighbor(BlockPos pos, BlockState state) {
+		if (neighborPos != pos || neighborSnapshot != state) return false;
+		neighborPos = null;
 		return true;
 	}
 
@@ -226,7 +242,7 @@ public final class RailNotificationBatch implements CollectingNeighborUpdater.Ne
 			section = switchSection(level, x, y, z);
 			if (section == null) return Blocks.VOID_AIR.defaultBlockState();
 		}
-		return section.hasOnlyAir() ? Blocks.AIR.defaultBlockState() : section.getBlockState(x & 15, y & 15, z & 15);
+		return section.hasOnlyAir() ? Blocks.AIR.defaultBlockState() : RailPaletteAccess.getBlock(section, x, y, z);
 	}
 
 	@SuppressWarnings("null")
@@ -244,11 +260,9 @@ public final class RailNotificationBatch implements CollectingNeighborUpdater.Ne
 			previousSection = null;
 			section = chunk.getSection(chunk.getSectionIndex(y));
 		} else {
-			section = previousSection;
-			if (section == null || sectionY != previousSectionY) {
-				if (!level.isInsideBuildHeight(y)) return null;
-				section = chunk.getSection(chunk.getSectionIndex(y));
-			}
+			if (sectionY == previousSectionY && previousSection != null) return previousSection;
+			if (!level.isInsideBuildHeight(y)) return null;
+			section = chunk.getSection(chunk.getSectionIndex(y));
 			previousSection = readSection;
 			previousSectionY = readSectionY;
 		}
@@ -291,6 +305,7 @@ public final class RailNotificationBatch implements CollectingNeighborUpdater.Ne
 	}
 
 	private void release() {
+		neighborSnapshot = null;
 		readChunk = null;
 		readSection = null;
 		previousSection = null;

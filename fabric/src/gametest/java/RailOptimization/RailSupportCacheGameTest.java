@@ -79,7 +79,7 @@ public class RailSupportCacheGameTest {
 			RailLogicTestAccess.forceOptimizedAt(pos);
 			put(level, pos.below(), Blocks.STONE);
 			assertSupport(helper, pos, level, RailShape.EAST_WEST, false);
-			long before = epoch(level);
+			long before = LevelEpochAccess.get(level);
 			RailSupportCache.beginLaneWrite();
 			try {
 				RailSupportCache.beginLaneWrite();
@@ -95,7 +95,7 @@ public class RailSupportCacheGameTest {
 			} finally {
 				RailSupportCache.endLaneWrite();
 			}
-			helper.assertValueEqual(before, epoch(level), "suppressed writes leave epoch unchanged");
+			helper.assertValueEqual(before, LevelEpochAccess.get(level), "suppressed writes leave epoch unchanged");
 			assertSupport(helper, pos, level, RailShape.EAST_WEST, true);
 		});
 	}
@@ -139,14 +139,14 @@ public class RailSupportCacheGameTest {
 			} catch (ReflectiveOperationException exception) {
 				throw new IllegalStateException("Cannot stage cache rollover", exception);
 			}
-			long before = epoch(level);
+			long before = LevelEpochAccess.get(level);
 			RailSupportCache.beginLaneWrite();
 			try {
 				put(level, pos.below(), Blocks.AIR);
 			} finally {
 				RailSupportCache.endLaneWrite();
 			}
-			helper.assertValueEqual(before, epoch(level), "rollover must not rely on epoch invalidation");
+			helper.assertValueEqual(before, LevelEpochAccess.get(level), "rollover must not rely on epoch invalidation");
 			assertSupport(helper, pos, level, RailShape.EAST_WEST, true);
 		});
 	}
@@ -184,17 +184,35 @@ public class RailSupportCacheGameTest {
 				helper.setBlock(RAIL.below(), Blocks.STONE);
 				helper.setBlock(RAIL, block.defaultBlockState().setValue(PoweredRailBlock.SHAPE, RailShape.EAST_WEST));
 				level.neighborChanged(pos, Blocks.STONE, null);
-				long before = epoch(level);
+				long before = LevelEpochAccess.get(level);
 				RailSupportCache.beginLaneWrite();
 				try {
 					put(level, pos.below(), Blocks.AIR);
 					level.neighborChanged(pos, Blocks.STONE, null);
 					helper.assertBlockNotPresent(block, RAIL);
 					helper.assertItemEntityPresent(block.asItem(), RAIL, 1.5);
-					helper.assertValueEqual(before, epoch(level), "support loss exercised suppressed epoch path");
+					helper.assertValueEqual(before, LevelEpochAccess.get(level), "support loss exercised suppressed epoch path");
 				} finally {
 					RailSupportCache.endLaneWrite();
 				}
+			}
+		});
+	}
+
+	@SuppressWarnings("null")
+	@GameTest(environment = "railoptimization-gametest:serial_209", structure = STRUCTURE, maxTicks = 1)
+	public void staleRailNotificationPreservesReplacement(GameTestHelper helper) {
+		isolated(helper, level -> {
+			BlockPos pos = helper.absolutePos(RAIL);
+			RailLogicTestAccess.forceOptimizedAt(pos);
+			for (Block rail : new Block[]{Blocks.POWERED_RAIL, Blocks.ACTIVATOR_RAIL}) {
+				put(level, pos.below(), Blocks.GLASS);
+				put(level, pos, rail);
+				BlockState snapshot = level.getBlockState(pos);
+				put(level, pos, Blocks.SMOOTH_STONE);
+				put(level, pos.below(), Blocks.AIR);
+				level.neighborChanged(snapshot, pos, rail, null, false);
+				helper.assertBlockPresent(Blocks.SMOOTH_STONE, RAIL);
 			}
 		});
 	}
@@ -220,10 +238,6 @@ public class RailSupportCacheGameTest {
 	@SuppressWarnings("null")
 	private static void put(Level level, BlockPos pos, Block block) {
 		level.setBlock(pos, block.defaultBlockState(), Block.UPDATE_NONE);
-	}
-
-	private static long epoch(Level level) {
-		return ((LevelEpochAccess) level).railoptimization$getBlockChangeEpoch().get();
 	}
 
 	private static ThreadLocal<?> caches() {

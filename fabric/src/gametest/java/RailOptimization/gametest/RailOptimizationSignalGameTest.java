@@ -14,6 +14,11 @@ import net.minecraft.world.level.block.state.properties.AttachFace;
 import net.minecraft.world.level.block.state.properties.RailShape;
 
 public class RailOptimizationSignalGameTest extends RailOptimizationGameTestSupport {
+	@GameTest(environment = "railoptimization-gametest:serial_210", structure = "railoptimization-gametest:batch_write_empty")
+	public void devicesMatchVanilla(GameTestHelper helper) {
+		NeighborSignalTestCases.devicesMatchVanilla(helper, true);
+	}
+
 	@GameTest(environment = "railoptimization-gametest:serial_signal_boundary_reads", maxTicks = 40)
 	public void heightBoundarySignalsMatchVanilla(GameTestHelper helper) {
 		RailSignalBoundaryTestCases.heightBoundarySignalsMatchVanilla(helper);
@@ -68,7 +73,7 @@ public class RailOptimizationSignalGameTest extends RailOptimizationGameTestSupp
 	private static void assertPoweredStateMatches(
 			GameTestHelper helper, BlockPos rail, boolean expected) {
 		BlockPos absoluteRail = helper.absolutePos(rail);
-		boolean vanillaSignal = helper.getLevel().hasNeighborSignal(absoluteRail);
+		boolean vanillaSignal = NeighborSignalTestCases.vanillaSignal(helper.getLevel(), absoluteRail);
 		boolean optimizedSignal = RailLogicTestAccess.hasNeighborSignalFast(
 				helper.getLevel(), absoluteRail);
 		helper.assertTrue(vanillaSignal == optimizedSignal,
