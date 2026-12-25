@@ -55,7 +55,7 @@ public final class NeighborSignalTestCases {
 			helper.setBlock(lever.east(), Blocks.HOPPER);
 			helper.setBlock(lever.south().below(), Blocks.COPPER_BULB.waxed().unaffected());
 			BlockPos center = helper.absolutePos(lever);
-			helper.assertValueEqual(RailNeighborSignalChecker.canOptimize(level, center), false, "no rail notification");
+			helper.assertValueEqual(RailNeighborSignalChecker.notificationChunk(level, center) == null, true, "no rail notification");
 			for (int step = 0; step <= 4; step++) {
 				if (step != 0) helper.pullLever(lever);
 				boolean powered = (step & 1) != 0;
@@ -64,7 +64,8 @@ public final class NeighborSignalTestCases {
 				helper.assertBlockProperty(lever.south().below(), CopperBulbBlock.LIT, step == 1 || step == 2);
 				helper.assertValueEqual(level.hasNeighborSignal(center), powered, "lever powers its support");
 				for (BlockPos pos : BlockPos.betweenClosed(center.offset(-2, -2, -2), center.offset(2, 2, 2))) {
-					helper.assertValueEqual(RailNeighborSignalChecker.hasNeighborSignal(level, pos), vanillaSignal(level, pos), "neighbor signal at " + pos);
+					boolean actual = RailNeighborSignalChecker.hasNeighborSignal(level, pos, level.getChunkAt(pos));
+					helper.assertValueEqual(actual, vanillaSignal(level, pos), "neighbor signal at " + pos);
 				}
 			}
 		}
