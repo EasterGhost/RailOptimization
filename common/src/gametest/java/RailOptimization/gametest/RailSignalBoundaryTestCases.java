@@ -43,7 +43,8 @@ public final class RailSignalBoundaryTestCases {
 				BlockPos pos = new BlockPos(x + offset, y, z);
 				int posChunkX = pos.getX() >> 4;
 				boolean actual = (boolean) invoke(SIGNAL, level, pos, new MutableBlockPos(), level.getChunk(posChunkX, chunkZ), posChunkX, chunkZ);
-				helper.assertTrue(actual == level.hasNeighborSignal(pos), Component.literal("Boundary signal differs from vanilla at " + pos));
+				boolean expected = NeighborSignalTestCases.vanillaSignal(level, pos);
+				helper.assertTrue(actual == expected && level.hasNeighborSignal(pos) == expected, Component.literal("Boundary signal differs from vanilla at " + pos));
 			}
 		}
 		int distantChunkX = chunkX + 256;
@@ -53,7 +54,8 @@ public final class RailSignalBoundaryTestCases {
 		for (int y : new int[] { level.getMinY() - 3, level.getMaxY() + 3 }) {
 			BlockPos pos = new BlockPos((distantChunkX << 4) + 8, y, z);
 			BlockPos vanillaPos = new BlockPos((vanillaChunkX << 4) + 8, y, z);
-			boolean expected = level.hasNeighborSignal(vanillaPos);
+			boolean expected = NeighborSignalTestCases.vanillaSignal(level, vanillaPos);
+			helper.assertTrue(level.hasNeighborSignal(pos) == expected, Component.literal("Unexpected out-of-height power"));
 			boolean actual = (boolean) invoke(SIGNAL, level, pos, new MutableBlockPos(), chunk, distantChunkX, chunkZ);
 			helper.assertTrue(!expected && actual == expected, Component.literal("Out-of-height signal differs from vanilla"));
 			helper.assertTrue(level.getChunkSource().hasChunk(distantChunkX, chunkZ) == level.getChunkSource().hasChunk(vanillaChunkX, chunkZ),
@@ -129,7 +131,8 @@ public final class RailSignalBoundaryTestCases {
 		int chunkX = rail.getX() >> 4;
 		int chunkZ = rail.getZ() >> 4;
 		boolean actual = (boolean) invoke(SIGNAL, level, rail, new MutableBlockPos(), level.getChunk(chunkX, chunkZ), chunkX, chunkZ);
-		helper.assertTrue(level.hasNeighborSignal(rail) == expected, Component.literal("Vanilla signal differs from fixture expectation at " + rail));
+		helper.assertTrue(NeighborSignalTestCases.vanillaSignal(level, rail) == expected, Component.literal("Vanilla signal differs from fixture expectation at " + rail));
+		helper.assertTrue(level.hasNeighborSignal(rail) == expected, Component.literal("Generic signal mismatch at " + rail));
 		helper.assertTrue(actual == expected, Component.literal("Optimized signal differs from vanilla at " + rail));
 		helper.assertTrue(level.getBlockState(rail).getValue(PoweredRailBlock.POWERED) == expected,
 				Component.literal("Rail failed to switch at " + rail));

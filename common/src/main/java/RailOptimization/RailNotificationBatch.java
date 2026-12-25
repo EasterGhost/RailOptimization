@@ -222,8 +222,12 @@ public final class RailNotificationBatch implements CollectingNeighborUpdater.Ne
 		return true;
 	}
 
+	boolean isNotifying(BlockPos pos) {
+		return neighborPos == pos;
+	}
+
 	public boolean consumeNeighbor(BlockPos pos, BlockState state) {
-		if (neighborPos != pos || neighborSnapshot != state) return false;
+		if (!isNotifying(pos) || neighborSnapshot != state) return false;
 		neighborPos = null;
 		return true;
 	}
