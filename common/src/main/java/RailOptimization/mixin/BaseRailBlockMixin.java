@@ -32,7 +32,7 @@ public abstract class BaseRailBlockMixin {
 		return original.call(level, pos);
 	}
 
-	@WrapOperation(method = {"neighborChanged", "getRailDirection"}, at = @At(value = "INVOKE", target = "Lnet/minecraft/world/level/block/state/BlockState;getValue(Lnet/minecraft/world/level/block/state/properties/Property;)Ljava/lang/Comparable;"))
+	@WrapOperation(method = {"neighborChanged", "getRailDirection", "getRailShape"}, at = @At(value = "INVOKE", target = "Lnet/minecraft/world/level/block/state/BlockState;getValue(Lnet/minecraft/world/level/block/state/properties/Property;)Ljava/lang/Comparable;"))
 	private Comparable<?> railoptimization$reuseShape(BlockState state, Property<?> property, Operation<Comparable<?>> original) {
 		if (railoptimization$useCachedRail()) return RailPath.railShape(state);
 		return original.call(state, property);
