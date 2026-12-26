@@ -50,7 +50,17 @@ public abstract class PalettedContainerMixin<T> implements RailPaletteAccess<T>,
 				}
 			} while (data != initial);
 
-			BitStorage storage = data.storage();
+			BitStorage storage = initial.storage();
+			if (storage.getClass() == SimpleBitStorage.class && storage.getBits() == 4) {
+				long[] raw = storage.getRaw();
+				for (int index = first; index >= 0; index = next[index]) {
+					long position = positions[index];
+					int row = ((int) (position & 15) << 4) | (int) ((position >>> 12) & 15);
+					int shift = (int) ((position >>> 38) & 15) << 2;
+					raw[row] = (raw[row] & ~(15L << shift)) | ((long) paletteIds[index] << shift);
+				}
+				return;
+			}
 			for (int index = first; index >= 0; index = next[index]) {
 				long position = positions[index];
 				int cell = ((int) (position & 15) << 8) | ((int) ((position >>> 12) & 15) << 4) | (int) ((position >>> 38) & 15);

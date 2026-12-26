@@ -262,6 +262,22 @@ public final class RailBatchWriteTestCases {
 			}
 		}
 		var strategy = helper.getLevel().palettedContainerFactory().blockStatesStrategy();
+		BlockState off = Blocks.POWERED_RAIL.defaultBlockState();
+		BlockState on = off.setValue(PoweredRailBlock.POWERED, true);
+		var packed = new PalettedContainer<BlockState>(off, strategy);
+		packed.set(1, 0, 0, on);
+		long[] row = { BlockPos.asLong(-16, -16, -16), BlockPos.asLong(-1, -16, -16),
+				BlockPos.asLong(-15, -16, -16), BlockPos.asLong(-1, -1, -1) };
+		((RailPaletteAccess<BlockState>) (Object) packed).railoptimization$setBatch(row,
+				new BlockState[] { on, on, off, on }, new int[] { 1, 2, 3, -1 }, 0, new int[4]);
+		helper.assertTrue(packed.bitsPerEntry() == 4, Component.literal("Expected a four-bit palette"));
+		var restored = PalettedContainer.unpack(strategy, packed.pack(strategy)).getOrThrow();
+		for (int cell = 0; cell < 4096; ++cell) {
+			BlockState expected = cell == 0 || cell == 15 || cell == 4095 ? on : off;
+			int x = cell & 15, y = cell >> 8, z = (cell >> 4) & 15;
+			if (packed.get(x, y, z) != expected || restored.get(x, y, z) != expected)
+				helper.fail(Component.literal("Four-bit rail write mismatch at cell " + cell));
+		}
 		for (int fillerCount : new int[] { 0, 9, 15, 31, 63, 127, 255, 300 }) {
 			BlockState original = Blocks.POWERED_RAIL.defaultBlockState();
 			PalettedContainer<BlockState> palette = new PalettedContainer<>(original, strategy);
