@@ -58,13 +58,17 @@ Install the matching JAR in the `mods` folder. Fabric requires [Fabric API](http
 
 | Command | Permission | Description |
 | --- | --- | --- |
-| `/railoptimization` | everyone | Shows the optimization state and current power limit |
+| `/railoptimization` | everyone | Shows the current settings |
 | `/railoptimization on` | admin | Enables the optimized update path |
 | `/railoptimization off` | admin | Disables the optimization and uses vanilla behavior |
 | `/railoptimization powerLimit <value>` | admin | Sets the propagation distance in each direction, clamped to 1–64 (default: 8) |
+| `/railoptimization experiment skipNC [on\|off]` | admin | Skips neighbor change (NC) callbacks that have no effect |
+| `/railoptimization experiment skipPP [on\|off]` | admin | Skips shape update (PP) callbacks that have no effect |
 | `/railoptimization reload` | admin | Reloads the configuration file |
 
-The optimization toggle and power limit are saved automatically in `railoptimization.json` in the loader's configuration directory. Use `/railoptimization reload` after editing the file manually.
+Both experimental settings are available starting in **3.0-snapshot.1** and default to `on`. Omit `on` or `off` to check their status. You can turn either one off to troubleshoot a circuit while keeping the other optimizations enabled.
+
+Settings are saved automatically in `railoptimization.json` in the loader's configuration directory. Use `/railoptimization reload` after editing the file manually.
 
 To compare a circuit with vanilla, use the default power limit of 8. Run `/railoptimization off`, trigger the circuit again, then run `/railoptimization on` to restore the optimization. If the results differ, [open an issue](https://github.com/EasterGhost/RailOptimization/issues) with your Minecraft version, loader, mod version, and a minimal reproduction.
 
