@@ -90,16 +90,15 @@ final class RailDepowerPlanner {
 			BlockState state;
 			boolean primary = true;
 			while (true) {
-				context.scratchPos.set(x, y, z);
 				if (nextChunkX == chunkX && nextChunkZ == chunkZ) {
-					state = chunk.getBlockState(context.scratchPos);
-				} else if (!level.isInValidBounds(context.scratchPos)) {
+					state = RailPaletteAccess.getBlock(chunk, x, y, z);
+				} else if (!level.isInValidBounds(context.scratchPos.set(x, y, z))) {
 					state = level.getBlockState(context.scratchPos);
 				} else {
 					chunk = context.getChunk(level, context.scratchPos);
 					chunkX = nextChunkX;
 					chunkZ = nextChunkZ;
-					state = chunk.getBlockState(context.scratchPos);
+					state = RailPaletteAccess.getBlock(chunk, x, y, z);
 				}
 				if (RailPath.isSameRailWithAxis(self, state, axisShape))
 					break;

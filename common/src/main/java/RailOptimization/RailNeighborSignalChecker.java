@@ -76,7 +76,6 @@ public final class RailNeighborSignalChecker {
 			int neighborX = x + direction.getStepX();
 			int neighborY = y + direction.getStepY();
 			int neighborZ = z + direction.getStepZ();
-			scratchPos.set(neighborX, neighborY, neighborZ);
 			int slot = ((neighborX >> 4) & 1) | ((neighborZ >> 3) & 2);
 			LevelChunk readChunk = switch (slot) {
 				case 0 -> chunk00;
@@ -93,15 +92,16 @@ public final class RailNeighborSignalChecker {
 					default -> chunk11 = readChunk;
 				}
 			}
-			BlockState neighborState = readChunk.getBlockState(scratchPos);
+			BlockState neighborState = RailPaletteAccess.getBlock(readChunk, neighborX, neighborY, neighborZ);
 			int flags = signalFlags(neighborState);
-			if ((flags & RailNeighborPolicy.NO_OUTPUT) == 0 && neighborState.getSignal(level, scratchPos, direction) > 0) return true;
-			if ((flags & RailNeighborPolicy.NO_CONDUCTION) != 0 || !neighborState.isRedstoneConductor(level, scratchPos)) continue;
+			if ((flags & RailNeighborPolicy.NO_OUTPUT) == 0
+					&& neighborState.getSignal(level, scratchPos.set(neighborX, neighborY, neighborZ), direction) > 0) return true;
+			if ((flags & RailNeighborPolicy.NO_CONDUCTION) != 0
+					|| !neighborState.isRedstoneConductor(level, scratchPos.set(neighborX, neighborY, neighborZ))) continue;
 			for (Direction directDirection : skipOrigin ? EXCLUDING_ORIGIN[direction.ordinal()] : SGN_DIR) {
 				int directX = neighborX + directDirection.getStepX();
 				int directY = neighborY + directDirection.getStepY();
 				int directZ = neighborZ + directDirection.getStepZ();
-				scratchPos.set(directX, directY, directZ);
 				slot = ((directX >> 4) & 1) | ((directZ >> 3) & 2);
 				readChunk = switch (slot) {
 					case 0 -> chunk00;
@@ -118,9 +118,9 @@ public final class RailNeighborSignalChecker {
 						default -> chunk11 = readChunk;
 					}
 				}
-				BlockState directState = readChunk.getBlockState(scratchPos);
+				BlockState directState = RailPaletteAccess.getBlock(readChunk, directX, directY, directZ);
 				if ((signalFlags(directState) & RailNeighborPolicy.NO_OUTPUT) != 0) continue;
-				if (directState.getDirectSignal(level, scratchPos, directDirection) > 0) return true;
+				if (directState.getDirectSignal(level, scratchPos.set(directX, directY, directZ), directDirection) > 0) return true;
 			}
 		}
 		return false;

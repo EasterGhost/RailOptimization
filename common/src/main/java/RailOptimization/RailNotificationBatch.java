@@ -24,7 +24,7 @@ import org.jspecify.annotations.Nullable;
 
 public final class RailNotificationBatch implements CollectingNeighborUpdater.NeighborUpdates {
 	private static final byte PP = -1;
-	private static final Direction[] SHAPE_ORDER = { Direction.WEST, Direction.EAST, Direction.NORTH, Direction.SOUTH, Direction.DOWN, Direction.UP };
+	private static final Direction[] SHAPE_ORDER = RailPaletteAccess.SHAPE_ORDER;
 	private static final ThreadLocal<ArrayDeque<RailNotificationBatch>> POOL = ThreadLocal.withInitial(ArrayDeque::new);
 	private static final int WEST = directionBit(Direction.WEST);
 	private static final int EAST = directionBit(Direction.EAST);
@@ -171,48 +171,67 @@ public final class RailNotificationBatch implements CollectingNeighborUpdater.Ne
 			int x = BlockPos.getX(position);
 			int y = BlockPos.getY(position);
 			int z = BlockPos.getZ(position);
-			int nx, ny, nz;
+			int lx = x & 15;
+			int ly = y & 15;
+			int lz = z & 15;
+			LevelChunkSection section = ((lx - 1) | (14 - lx) | (ly - 1) | (14 - ly) | (lz - 1) | (14 - lz)) >= 0
+					? resolveSection(level, x, y, z) : null;
+			if (section != null && section.hasOnlyAir()) {
+				int flag = task == PP ? RailNeighborPolicy.SKIP_PP : RailNeighborPolicy.SKIP_NC;
+				if ((((RailStateAccess) (Object) Blocks.AIR.defaultBlockState()).railoptimization$neighborFlags() & flag) != 0) {
+					if (task == PP) {
+						shapeIndex = 0;
+						origin = null;
+					}
+					if (++current == size) {
+						release();
+						return false;
+					}
+					skipped = true;
+					continue;
+				}
+				section = null;
+			}
 			boolean finished;
-			if (task == PP) {
-				int index = shapeIndex;
-				Direction direction;
-				BlockState previous;
-				do {
-					direction = SHAPE_ORDER[index++];
-					nx = x + direction.getStepX();
-					ny = y + direction.getStepY();
-					nz = z + direction.getStepZ();
-					previous = neighborState(level, nx, ny, nz);
-					skipped = (((RailStateAccess) (Object) previous).railoptimization$neighborFlags() & RailNeighborPolicy.SKIP_PP) != 0;
-				} while (skipped && index < SHAPE_ORDER.length);
-				finished = index == SHAPE_ORDER.length;
-				shapeIndex = finished ? 0 : index;
-				if (!skipped) {
-					if (origin == null) origin = new BlockPos(x, y, z);
-					dispatchShape(level, previous, direction.getOpposite(), new BlockPos(nx, ny, nz), origin, shapes[current]);
+			if (section != null) {
+				if (task == PP) {
+					int next = RailPaletteAccess.scanShape(section, lx, ly, lz, shapeIndex, this);
+					if (next < 0) {
+						skipped = true;
+						finished = true;
+						shapeIndex = 0;
+						origin = null;
+					} else {
+						skipped = false;
+						Direction direction = SHAPE_ORDER[next - 1];
+						finished = next == SHAPE_ORDER.length;
+						shapeIndex = finished ? 0 : next;
+						if (origin == null) origin = new BlockPos(x, y, z);
+						dispatchShape(level, neighborSnapshot, direction.getOpposite(),
+								new BlockPos(x + direction.getStepX(), y + direction.getStepY(), z + direction.getStepZ()), origin, shapes[current]);
+						if (finished) origin = null;
+					}
+				} else {
+					int result = RailPaletteAccess.scanNeighbor(section, lx, ly, lz, task, this);
+					if (result < 0) {
+						skipped = true;
+						finished = true;
+					} else {
+						skipped = false;
+						int remaining = result & 63;
+						finished = remaining == 0;
+						if (!finished) tasks[current] = (byte) remaining;
+						Direction direction = NeighborUpdater.UPDATE_ORDER[result >>> 6];
+						BlockPos target = new BlockPos(x + direction.getStepX(), y + direction.getStepY(), z + direction.getStepZ());
+						neighborPos = target;
+						NeighborUpdater.executeUpdate(level, neighborSnapshot, target, source, null, false);
+						neighborPos = null;
+					}
 				}
-				if (finished) origin = null;
 			} else {
-				int mask = task;
-				BlockState state;
-				do {
-					Direction direction = NeighborUpdater.UPDATE_ORDER[Integer.numberOfTrailingZeros(mask)];
-					mask &= mask - 1;
-					nx = x + direction.getStepX();
-					ny = y + direction.getStepY();
-					nz = z + direction.getStepZ();
-					state = neighborState(level, nx, ny, nz);
-					skipped = (((RailStateAccess) (Object) state).railoptimization$neighborFlags() & RailNeighborPolicy.SKIP_NC) != 0;
-				} while (skipped && mask != 0);
-				finished = mask == 0;
-				if (!skipped) {
-					if (!finished) tasks[current] = (byte) mask;
-					BlockPos target = new BlockPos(nx, ny, nz);
-					neighborPos = target;
-					neighborSnapshot = state;
-					NeighborUpdater.executeUpdate(level, state, target, source, null, false);
-					neighborPos = null;
-				}
+				int outcome = runBoundary(level, task, x, y, z);
+				skipped = outcome < 0;
+				finished = outcome != 0;
 			}
 			if (finished && ++current == size) {
 				release();
@@ -220,6 +239,59 @@ public final class RailNotificationBatch implements CollectingNeighborUpdater.Ne
 			}
 		} while (skipped);
 		return true;
+	}
+
+	@SuppressWarnings("null")
+	private int runBoundary(Level level, int task, int x, int y, int z) {
+		int nx, ny, nz;
+		boolean skipped;
+		boolean finished;
+		if (task == PP) {
+			int index = shapeIndex;
+			Direction direction;
+			BlockState previous;
+			do {
+				direction = SHAPE_ORDER[index++];
+				nx = x + direction.getStepX();
+				ny = y + direction.getStepY();
+				nz = z + direction.getStepZ();
+				previous = neighborState(level, nx, ny, nz);
+				skipped = (((RailStateAccess) (Object) previous).railoptimization$neighborFlags() & RailNeighborPolicy.SKIP_PP) != 0;
+			} while (skipped && index < SHAPE_ORDER.length);
+			finished = index == SHAPE_ORDER.length;
+			shapeIndex = finished ? 0 : index;
+			if (!skipped) {
+				if (origin == null) origin = new BlockPos(x, y, z);
+				dispatchShape(level, previous, direction.getOpposite(), new BlockPos(nx, ny, nz), origin, shapes[current]);
+			}
+			if (finished) origin = null;
+		} else {
+			int mask = task;
+			BlockState state;
+			do {
+				Direction direction = NeighborUpdater.UPDATE_ORDER[Integer.numberOfTrailingZeros(mask)];
+				mask &= mask - 1;
+				nx = x + direction.getStepX();
+				ny = y + direction.getStepY();
+				nz = z + direction.getStepZ();
+				state = neighborState(level, nx, ny, nz);
+				skipped = (((RailStateAccess) (Object) state).railoptimization$neighborFlags() & RailNeighborPolicy.SKIP_NC) != 0;
+			} while (skipped && mask != 0);
+			finished = mask == 0;
+			if (!skipped) {
+				if (!finished) tasks[current] = (byte) mask;
+				BlockPos target = new BlockPos(nx, ny, nz);
+				neighborPos = target;
+				neighborSnapshot = state;
+				NeighborUpdater.executeUpdate(level, state, target, source, null, false);
+				neighborPos = null;
+			}
+		}
+		return skipped ? -1 : finished ? 1 : 0;
+	}
+
+	public void setScannedState(BlockState state) {
+		neighborSnapshot = state;
 	}
 
 	@Nullable LevelChunk notifiedChunk(BlockPos pos) {
@@ -232,16 +304,21 @@ public final class RailNotificationBatch implements CollectingNeighborUpdater.Ne
 		return true;
 	}
 
-	@SuppressWarnings("null")
-	BlockState neighborState(Level level, int x, int y, int z) {
+	private @Nullable LevelChunkSection resolveSection(Level level, int x, int y, int z) {
 		int chunkX = x >> 4;
 		int chunkZ = z >> 4;
 		int sectionY = y >> 4;
 		LevelChunkSection section = readSection;
 		if (section == null || chunkX != readChunkX || chunkZ != readChunkZ || sectionY != readSectionY) {
-			section = switchSection(level, x, y, z);
-			if (section == null) return Blocks.VOID_AIR.defaultBlockState();
+			return switchSection(level, x, y, z);
 		}
+		return section;
+	}
+
+	@SuppressWarnings("null")
+	BlockState neighborState(Level level, int x, int y, int z) {
+		LevelChunkSection section = resolveSection(level, x, y, z);
+		if (section == null) return Blocks.VOID_AIR.defaultBlockState();
 		return section.hasOnlyAir() ? Blocks.AIR.defaultBlockState() : RailPaletteAccess.getBlock(section, x, y, z);
 	}
 

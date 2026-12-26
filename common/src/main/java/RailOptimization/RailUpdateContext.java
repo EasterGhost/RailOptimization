@@ -50,7 +50,7 @@ final class RailUpdateContext {
 			return level.getBlockState(pos);
 		}
 
-		return getChunk(level, pos).getBlockState(pos);
+		return RailPaletteAccess.getBlock(getChunk(level, pos), pos.getX(), pos.getY(), pos.getZ());
 	}
 
 	LevelChunk getChunk(Level level, BlockPos pos) {

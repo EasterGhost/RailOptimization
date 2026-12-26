@@ -1,8 +1,13 @@
 package RailOptimization.mixin;
 
+import RailOptimization.RailNeighborPolicy;
+import RailOptimization.RailNotificationBatch;
 import RailOptimization.RailPaletteAccess;
+import RailOptimization.RailStateAccess;
 import net.minecraft.util.BitStorage;
 import net.minecraft.util.SimpleBitStorage;
+import net.minecraft.world.level.block.state.BlockState;
+import net.minecraft.world.level.chunk.Palette;
 import net.minecraft.world.level.chunk.PaletteResize;
 import net.minecraft.world.level.chunk.PalettedContainer;
 import org.spongepowered.asm.mixin.Mixin;
@@ -28,6 +33,72 @@ public abstract class PalettedContainerMixin<T> implements RailPaletteAccess<T>,
 				? (int) (storage.getRaw()[row] >>> ((x & 15) << 2)) & 15
 				: storage.get((row << 4) | (x & 15));
 		return current.palette().valueFor(id);
+	}
+
+	@Override
+	public int railoptimization$scanShape(int lx, int ly, int lz, int index, RailNotificationBatch batch) {
+		PalettedContainer.Data<T> current = data;
+		BitStorage storage = current.storage();
+		Palette<T> palette = current.palette();
+		int row = (ly << 4) | lz;
+		if (storage.getClass() == SimpleBitStorage.class && storage.getBits() == 4) {
+			long[] raw = storage.getRaw();
+			int shift = lx << 2;
+			do {
+				int id = (int) (raw[row + SHAPE_ROW_DELTA[index]] >>> (shift + SHAPE_SHIFT_DELTA[index])) & 15;
+				BlockState state = (BlockState) palette.valueFor(id);
+				++index;
+				if ((((RailStateAccess) (Object) state).railoptimization$neighborFlags() & RailNeighborPolicy.SKIP_PP) == 0) {
+					batch.setScannedState(state);
+					return index;
+				}
+			} while (index < SHAPE_ROW_DELTA.length);
+			return -1;
+		}
+		int cell = (row << 4) | lx;
+		do {
+			BlockState state = (BlockState) palette.valueFor(storage.get(cell + SHAPE_CELL_DELTA[index]));
+			++index;
+			if ((((RailStateAccess) (Object) state).railoptimization$neighborFlags() & RailNeighborPolicy.SKIP_PP) == 0) {
+				batch.setScannedState(state);
+				return index;
+			}
+		} while (index < SHAPE_CELL_DELTA.length);
+		return -1;
+	}
+
+	@Override
+	public int railoptimization$scanNeighbor(int lx, int ly, int lz, int mask, RailNotificationBatch batch) {
+		PalettedContainer.Data<T> current = data;
+		BitStorage storage = current.storage();
+		Palette<T> palette = current.palette();
+		int row = (ly << 4) | lz;
+		if (storage.getClass() == SimpleBitStorage.class && storage.getBits() == 4) {
+			long[] raw = storage.getRaw();
+			int shift = lx << 2;
+			do {
+				int dir = Integer.numberOfTrailingZeros(mask);
+				mask &= mask - 1;
+				int id = (int) (raw[row + UPDATE_ROW_DELTA[dir]] >>> (shift + UPDATE_SHIFT_DELTA[dir])) & 15;
+				BlockState state = (BlockState) palette.valueFor(id);
+				if ((((RailStateAccess) (Object) state).railoptimization$neighborFlags() & RailNeighborPolicy.SKIP_NC) == 0) {
+					batch.setScannedState(state);
+					return (dir << 6) | mask;
+				}
+			} while (mask != 0);
+			return -1;
+		}
+		int cell = (row << 4) | lx;
+		do {
+			int dir = Integer.numberOfTrailingZeros(mask);
+			mask &= mask - 1;
+			BlockState state = (BlockState) palette.valueFor(storage.get(cell + UPDATE_CELL_DELTA[dir]));
+			if ((((RailStateAccess) (Object) state).railoptimization$neighborFlags() & RailNeighborPolicy.SKIP_NC) == 0) {
+				batch.setScannedState(state);
+				return (dir << 6) | mask;
+			}
+		} while (mask != 0);
+		return -1;
 	}
 
 	@Override
