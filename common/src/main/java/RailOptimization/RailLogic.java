@@ -31,8 +31,6 @@ public final class RailLogic {
 		if (context == null || context.railPowerLimit != limit) {
 			context = new RailUpdateContext(limit);
 			pool.context = context;
-		} else {
-			context.reset();
 		}
 		return context;
 	}
@@ -63,7 +61,10 @@ public final class RailLogic {
 		try {
 			RailLaneUpdater.update(self, level, pos, state, currentlyPowered, context);
 		} finally {
-			if (context == pool.context) pool.busy = false;
+			if (context == pool.context) {
+				context.reset();
+				pool.busy = false;
+			}
 		}
 		return true;
 	}
