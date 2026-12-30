@@ -32,7 +32,7 @@ public interface RailPaletteAccess<T> {
 		return deltas;
 	}
 
-	private static int[] cellDeltas(Direction[] directions) {
+	static int[] cellDeltas(Direction[] directions) {
 		int[] deltas = new int[directions.length];
 		for (int i = 0; i < directions.length; ++i) {
 			deltas[i] = (directions[i].getStepY() << 8) + (directions[i].getStepZ() << 4) + directions[i].getStepX();
@@ -64,6 +64,8 @@ public interface RailPaletteAccess<T> {
 	}
 
 	T railoptimization$getBlock(int x, int y, int z);
+
+	int railoptimization$scanDirect(int cell, int[] offsets);
 
 	int railoptimization$scanShape(int lx, int ly, int lz, int index, RailNotificationBatch batch);
 

@@ -28,7 +28,7 @@ import net.minecraft.world.level.redstone.Orientation;
 public final class RailNeighborPolicy {
 	public static final int SKIP_NC = 1;
 	public static final int SKIP_PP = 2;
-	static final int NO_OUTPUT = 4;
+	public static final int NO_OUTPUT = 4;
 	static final int NO_CONDUCTION = 8;
 	private static final int WATER_TICK_ONLY = 16;
 	private static int appliedMask;

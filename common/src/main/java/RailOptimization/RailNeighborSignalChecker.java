@@ -17,6 +17,9 @@ public final class RailNeighborSignalChecker {
 			Direction.EAST };
 	private static final Direction[][] EXCLUDING_ORIGIN = createDirectSignalDirections();
 
+	private static final int[] DIRECT_OFFSETS = RailPaletteAccess.cellDeltas(SGN_DIR);
+	private static final int[][] EXCLUDING_OFFSETS = java.util.Arrays.stream(EXCLUDING_ORIGIN).map(RailPaletteAccess::cellDeltas).toArray(int[][]::new);
+
 	private RailNeighborSignalChecker() {
 	}
 
@@ -149,7 +152,14 @@ public final class RailNeighborSignalChecker {
 			if ((flags & RailNeighborPolicy.NO_CONDUCTION) != 0
 					|| !neighborState.isRedstoneConductor(level, scratchPos.set(neighborX, neighborY, neighborZ))) continue;
 
-			for (Direction directDirection : skipOrigin ? EXCLUDING_ORIGIN[direction.ordinal()] : SGN_DIR) {
+			Direction[] direct = skipOrigin ? EXCLUDING_ORIGIN[direction.ordinal()] : SGN_DIR;
+			int first = 0;
+			if (section != null && section == adjacent) {
+				int cell = ((neighborY & 15) << 8) | ((neighborZ & 15) << 4) | (neighborX & 15);
+				first = ((RailPaletteAccess<?>) (Object) section.getStates()).railoptimization$scanDirect(cell, skipOrigin ? EXCLUDING_OFFSETS[direction.ordinal()] : DIRECT_OFFSETS);
+			}
+			for (int i = first; i < direct.length; ++i) {
+				Direction directDirection = direct[i];
 				int directX = neighborX + directDirection.getStepX();
 				int directY = neighborY + directDirection.getStepY();
 				int directZ = neighborZ + directDirection.getStepZ();
