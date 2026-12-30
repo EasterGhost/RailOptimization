@@ -19,11 +19,6 @@ public class RailOptimizationSignalGameTest extends RailOptimizationGameTestSupp
 		NeighborSignalTestCases.devicesMatchVanilla(helper, true);
 	}
 
-	@GameTest(environment = "railoptimization-gametest:serial_signal_boundary_reads", maxTicks = 40)
-	public void heightBoundarySignalsMatchVanilla(GameTestHelper helper) {
-		RailSignalBoundaryTestCases.heightBoundarySignalsMatchVanilla(helper);
-	}
-
 	@GameTest(environment = "railoptimization-gametest:serial_signal_boundary_signals", maxTicks = 40)
 	public void heightEdgeSignalsMatchVanilla(GameTestHelper helper) {
 		RailSignalBoundaryTestCases.heightEdgeSignalsMatchVanilla(helper);

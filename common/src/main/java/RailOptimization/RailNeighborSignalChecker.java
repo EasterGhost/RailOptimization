@@ -28,15 +28,14 @@ public final class RailNeighborSignalChecker {
 		RailNotificationBatch batch = access.railoptimization$currentBatch();
 		if (batch == null) return null;
 		LevelChunk chunk = batch.notifiedChunk(pos);
-		if (chunk == null || !inBounds(level, pos)) return null;
+		if (chunk == null || !inBounds(pos)) return null;
 		return hasNeighborSignal(level, pos, chunk, batch.probe);
 	}
 
-	private static boolean inBounds(Level level, BlockPos pos) {
+	private static boolean inBounds(BlockPos pos) {
 		int x = pos.getX();
 		int z = pos.getZ();
-		return level.isInsideBuildHeight(pos)
-				&& ChunkPos.isValid((x - 2) >> 4, (z - 2) >> 4) && ChunkPos.isValid((x + 2) >> 4, (z + 2) >> 4);
+		return ChunkPos.isValid((x - 2) >> 4, (z - 2) >> 4) && ChunkPos.isValid((x + 2) >> 4, (z + 2) >> 4);
 	}
 
 	public static boolean hasNeighborSignal(Level level, BlockPos pos, LevelChunk chunk, MutableBlockPos scratchPos) {
@@ -65,7 +64,7 @@ public final class RailNeighborSignalChecker {
 			return hasNeighborSignalInChunk(level, chunk, x, y, z, scratchPos, directions, skipOrigin,
 					travel == null ? DIRECT_OFFSETS : EXCLUDING_OFFSETS[travel.ordinal()]);
 		}
-		if (skipOrigin && !inBounds(level, pos)) return level.hasNeighborSignal(pos);
+		if (skipOrigin && !inBounds(pos)) return level.hasNeighborSignal(pos);
 		return hasNeighborSignalInWindow(level, chunk, chunkX, chunkZ, x, y, z, scratchPos, directions, skipOrigin);
 	}
 
@@ -145,14 +144,14 @@ public final class RailNeighborSignalChecker {
 		int localY = y & 15;
 		LevelChunkSection[] sections = chunk.getSections();
 		int index = chunk.getSectionIndex(y);
-		LevelChunkSection section = index >= 0 && index < sections.length ? sections[index] : null;
+		LevelChunkSection section = sections[index];
 		LevelChunkSection adjacent = section;
 		if (localY < 2 || localY > 13) {
 			int next = index + (localY < 2 ? -1 : 1);
 			adjacent = next >= 0 && next < sections.length ? sections[next] : null;
 		}
 		for (int n = 0; n < directions.length; ++n) {
-			if (n > 0 && section != null && localY >= 1 && localY <= 14) {
+			if (n > 0 && localY >= 1 && localY <= 14) {
 				int cell = (localY << 8) | ((z & 15) << 4) | (x & 15);
 				n = ((RailPaletteAccess<?>) (Object) section.getStates()).railoptimization$scanSignal(cell, offsets, n,
 						RailNeighborPolicy.NO_OUTPUT | RailNeighborPolicy.NO_CONDUCTION);
@@ -171,7 +170,7 @@ public final class RailNeighborSignalChecker {
 
 			Direction[] direct = skipOrigin ? EXCLUDING_ORIGIN[direction.ordinal()] : SGN_DIR;
 			int first = 0;
-			if (section != null && section == adjacent) {
+			if (section == adjacent) {
 				first = scanDirect(section, neighborX, neighborY, neighborZ, direction, skipOrigin);
 			}
 			for (int i = first; i < direct.length; ++i) {
@@ -197,9 +196,12 @@ public final class RailNeighborSignalChecker {
 		return ((RailStateAccess) (Object) state).railoptimization$neighborFlags();
 	}
 
-	private static BlockState readSection(@Nullable LevelChunkSection section, @Nullable LevelChunkSection adjacent, int originY, int x, int y, int z) {
-		if (section != adjacent && (y >> 4) != (originY >> 4)) section = adjacent;
-		return section == null ? Blocks.AIR.defaultBlockState() : RailPaletteAccess.getBlock(section, x, y, z);
+	private static BlockState readSection(LevelChunkSection section, @Nullable LevelChunkSection adjacent, int originY, int x, int y, int z) {
+		if (section != adjacent && (y >> 4) != (originY >> 4)) {
+			if (adjacent == null) return Blocks.AIR.defaultBlockState();
+			section = adjacent;
+		}
+		return RailPaletteAccess.getBlock(section, x, y, z);
 	}
 
 	private static Direction[][] createDirectSignalDirections() {

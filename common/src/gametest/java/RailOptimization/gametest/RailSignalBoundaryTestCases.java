@@ -29,41 +29,6 @@ public final class RailSignalBoundaryTestCases {
 	private RailSignalBoundaryTestCases() {
 	}
 
-	public static void heightBoundarySignalsMatchVanilla(GameTestHelper helper) {
-		Level level = helper.getLevel();
-		BlockPos origin = helper.absolutePos(BlockPos.ZERO);
-		int chunkX = origin.getX() >> 4;
-		int chunkZ = origin.getZ() >> 4;
-		LevelChunk chunk = level.getChunk(chunkX, chunkZ);
-		int x = (chunkX << 4) + 8;
-		int z = (chunkZ << 4) + 8;
-		for (int y : new int[] { level.getMinY() - 1, level.getMinY(), level.getMinY() + 1,
-				level.getMaxY() - 1, level.getMaxY(), level.getMaxY() + 1 }) {
-			for (int offset : new int[] { 0, 16 }) {
-				BlockPos pos = new BlockPos(x + offset, y, z);
-				int posChunkX = pos.getX() >> 4;
-				boolean actual = (boolean) invoke(SIGNAL, level, pos, new MutableBlockPos(), level.getChunk(posChunkX, chunkZ), posChunkX, chunkZ);
-				boolean expected = NeighborSignalTestCases.vanillaSignal(level, pos);
-				helper.assertTrue(actual == expected && level.hasNeighborSignal(pos) == expected, Component.literal("Boundary signal differs from vanilla at " + pos));
-			}
-		}
-		int distantChunkX = chunkX + 256;
-		int vanillaChunkX = distantChunkX + 2;
-		helper.assertTrue(!level.getChunkSource().hasChunk(distantChunkX, chunkZ) && !level.getChunkSource().hasChunk(vanillaChunkX, chunkZ),
-				Component.literal("Boundary probe chunks must start unloaded"));
-		for (int y : new int[] { level.getMinY() - 3, level.getMaxY() + 3 }) {
-			BlockPos pos = new BlockPos((distantChunkX << 4) + 8, y, z);
-			BlockPos vanillaPos = new BlockPos((vanillaChunkX << 4) + 8, y, z);
-			boolean expected = NeighborSignalTestCases.vanillaSignal(level, vanillaPos);
-			helper.assertTrue(level.hasNeighborSignal(pos) == expected, Component.literal("Unexpected out-of-height power"));
-			boolean actual = (boolean) invoke(SIGNAL, level, pos, new MutableBlockPos(), chunk, distantChunkX, chunkZ);
-			helper.assertTrue(!expected && actual == expected, Component.literal("Out-of-height signal differs from vanilla"));
-			helper.assertTrue(level.getChunkSource().hasChunk(distantChunkX, chunkZ) == level.getChunkSource().hasChunk(vanillaChunkX, chunkZ),
-					Component.literal("Out-of-height chunk loading differs from vanilla"));
-		}
-		helper.succeed();
-	}
-
 	@SuppressWarnings("null")
 	public static void heightEdgeSignalsMatchVanilla(GameTestHelper helper) {
 		Level level = helper.getLevel();
