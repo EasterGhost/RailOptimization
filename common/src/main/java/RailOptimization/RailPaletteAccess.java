@@ -65,7 +65,7 @@ public interface RailPaletteAccess<T> {
 
 	T railoptimization$getBlock(int x, int y, int z);
 
-	int railoptimization$scanDirect(int cell, int[] offsets);
+	int railoptimization$scanSignal(int cell, int[] offsets, int start, int mask);
 
 	int railoptimization$scanShape(int lx, int ly, int lz, int index, RailNotificationBatch batch);
 

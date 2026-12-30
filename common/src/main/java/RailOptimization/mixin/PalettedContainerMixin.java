@@ -36,16 +36,16 @@ public abstract class PalettedContainerMixin<T> implements RailPaletteAccess<T>,
 	}
 
 	@Override
-	public int railoptimization$scanDirect(int cell, int[] offsets) {
+	public int railoptimization$scanSignal(int cell, int[] offsets, int start, int mask) {
 		PalettedContainer.Data<T> current = data;
 		BitStorage storage = current.storage();
-		if (storage.getClass() != SimpleBitStorage.class || storage.getBits() != 4) return 0;
+		if (storage.getClass() != SimpleBitStorage.class || storage.getBits() != 4) return start;
 		long[] raw = storage.getRaw();
 		Palette<T> palette = current.palette();
-		for (int i = 0; i < offsets.length; i++) {
+		for (int i = start; i < offsets.length; i++) {
 			int next = cell + offsets[i];
 			int id = (int) (raw[next >>> 4] >>> ((next & 15) << 2)) & 15;
-			if ((((RailStateAccess) palette.valueFor(id)).railoptimization$neighborFlags() & RailNeighborPolicy.NO_OUTPUT) == 0) return i;
+			if ((((RailStateAccess) palette.valueFor(id)).railoptimization$neighborFlags() & mask) != mask) return i;
 		}
 		return offsets.length;
 	}
