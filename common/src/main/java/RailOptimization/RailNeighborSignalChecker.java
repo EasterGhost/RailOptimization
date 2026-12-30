@@ -23,12 +23,13 @@ public final class RailNeighborSignalChecker {
 	private RailNeighborSignalChecker() {
 	}
 
-	public static @Nullable LevelChunk notificationChunk(Level level, BlockPos pos) {
+	public static @Nullable Boolean notificationSignal(Level level, BlockPos pos) {
 		if (!(level.neighborUpdater instanceof RailNeighborBatchAccess access)) return null;
 		RailNotificationBatch batch = access.railoptimization$currentBatch();
 		if (batch == null) return null;
 		LevelChunk chunk = batch.notifiedChunk(pos);
-		return chunk != null && inBounds(level, pos) ? chunk : null;
+		if (chunk == null || !inBounds(level, pos)) return null;
+		return hasNeighborSignal(level, pos, chunk, batch.probe);
 	}
 
 	private static boolean inBounds(Level level, BlockPos pos) {
@@ -38,8 +39,8 @@ public final class RailNeighborSignalChecker {
 				&& ChunkPos.isValid((x - 2) >> 4, (z - 2) >> 4) && ChunkPos.isValid((x + 2) >> 4, (z + 2) >> 4);
 	}
 
-	public static boolean hasNeighborSignal(Level level, BlockPos pos, LevelChunk chunk) {
-		return check(level, pos, new MutableBlockPos(), chunk, pos.getX() >> 4, pos.getZ() >> 4, SGN_DIR, false);
+	public static boolean hasNeighborSignal(Level level, BlockPos pos, LevelChunk chunk, MutableBlockPos scratchPos) {
+		return check(level, pos, scratchPos, chunk, pos.getX() >> 4, pos.getZ() >> 4, SGN_DIR, false);
 	}
 
 	static boolean hasNeighborSignalFast(Level level, BlockPos pos, MutableBlockPos scratchPos, LevelChunk chunk, int chunkX, int chunkZ) {

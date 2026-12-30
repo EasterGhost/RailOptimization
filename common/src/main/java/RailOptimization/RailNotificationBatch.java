@@ -37,7 +37,7 @@ public final class RailNotificationBatch implements CollectingNeighborUpdater.Ne
 	private final byte[] tasks;
 	private final byte[] seen;
 	private final int columnMask;
-	private final BlockPos.MutableBlockPos probe = new BlockPos.MutableBlockPos();
+	final BlockPos.MutableBlockPos probe = new BlockPos.MutableBlockPos();
 	private Block source;
 	private int size;
 	private int cost;

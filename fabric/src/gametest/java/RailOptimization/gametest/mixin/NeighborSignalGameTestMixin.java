@@ -12,11 +12,16 @@ import org.spongepowered.asm.mixin.Mixin;
 
 @Mixin(value = RailNeighborSignalChecker.class, remap = false)
 public abstract class NeighborSignalGameTestMixin {
-	@WrapMethod(method = "notificationChunk")
-	private static @Nullable LevelChunk railoptimization$traceSignal(Level level, BlockPos pos, Operation<@Nullable LevelChunk> original) {
-		LevelChunk chunk = original.call(level, pos);
-		if (chunk != null && chunk != level.getChunkAt(pos)) throw new AssertionError("Wrong notification chunk at " + pos);
-		NeighborSignalTestCases.recordQuery(pos, chunk != null);
-		return chunk;
+	@WrapMethod(method = "hasNeighborSignal")
+	private static boolean railoptimization$checkChunk(Level level, BlockPos pos, LevelChunk chunk, BlockPos.MutableBlockPos scratch, Operation<Boolean> original) {
+		if (chunk != level.getChunkAt(pos)) throw new AssertionError("Wrong notification chunk at " + pos);
+		return original.call(level, pos, chunk, scratch);
+	}
+
+	@WrapMethod(method = "notificationSignal")
+	private static @Nullable Boolean railoptimization$traceSignal(Level level, BlockPos pos, Operation<@Nullable Boolean> original) {
+		Boolean signal = original.call(level, pos);
+		NeighborSignalTestCases.recordQuery(pos, signal != null);
+		return signal;
 	}
 }
