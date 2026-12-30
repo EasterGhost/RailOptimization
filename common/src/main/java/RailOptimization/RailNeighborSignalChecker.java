@@ -102,7 +102,15 @@ public final class RailNeighborSignalChecker {
 					&& neighborState.getSignal(level, scratchPos.set(neighborX, neighborY, neighborZ), direction) > 0) return true;
 			if ((flags & RailNeighborPolicy.NO_CONDUCTION) != 0
 					|| !neighborState.isRedstoneConductor(level, scratchPos.set(neighborX, neighborY, neighborZ))) continue;
-			for (Direction directDirection : skipOrigin ? EXCLUDING_ORIGIN[direction.ordinal()] : SGN_DIR) {
+			int first = 0;
+			if (((neighborX - 1) & 15) < 14 && ((neighborZ - 1) & 15) < 14 && ((neighborY - 1) & 15) < 14) {
+				LevelChunkSection section = readChunk.getSection(readChunk.getSectionIndex(neighborY));
+				first = scanDirect(section, neighborX, neighborY, neighborZ, direction, skipOrigin);
+				if (first == (skipOrigin ? SGN_DIR.length - 1 : SGN_DIR.length)) continue;
+			}
+			Direction[] direct = skipOrigin ? EXCLUDING_ORIGIN[direction.ordinal()] : SGN_DIR;
+			for (int i = first; i < direct.length; ++i) {
+				Direction directDirection = direct[i];
 				int directX = neighborX + directDirection.getStepX();
 				int directY = neighborY + directDirection.getStepY();
 				int directZ = neighborZ + directDirection.getStepZ();
@@ -156,8 +164,7 @@ public final class RailNeighborSignalChecker {
 			Direction[] direct = skipOrigin ? EXCLUDING_ORIGIN[direction.ordinal()] : SGN_DIR;
 			int first = 0;
 			if (section != null && section == adjacent) {
-				int cell = ((neighborY & 15) << 8) | ((neighborZ & 15) << 4) | (neighborX & 15);
-				first = ((RailPaletteAccess<?>) (Object) section.getStates()).railoptimization$scanDirect(cell, skipOrigin ? EXCLUDING_OFFSETS[direction.ordinal()] : DIRECT_OFFSETS);
+				first = scanDirect(section, neighborX, neighborY, neighborZ, direction, skipOrigin);
 			}
 			for (int i = first; i < direct.length; ++i) {
 				Direction directDirection = direct[i];
@@ -170,6 +177,12 @@ public final class RailNeighborSignalChecker {
 			}
 		}
 		return false;
+	}
+
+	private static int scanDirect(LevelChunkSection section, int x, int y, int z, Direction direction, boolean skipOrigin) {
+		int cell = ((y & 15) << 8) | ((z & 15) << 4) | (x & 15);
+		int[] offsets = skipOrigin ? EXCLUDING_OFFSETS[direction.ordinal()] : DIRECT_OFFSETS;
+		return ((RailPaletteAccess<?>) (Object) section.getStates()).railoptimization$scanDirect(cell, offsets);
 	}
 
 	private static int signalFlags(BlockState state) {
